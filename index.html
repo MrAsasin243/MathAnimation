@@ -29,6 +29,30 @@
 .camera-track-row .track-label .track-dot{background:#82b5d5}
 .key-marker.camera-key-marker{background:#557e99;border-color:#b7d7e8}
 .key-marker.camera-key-marker.selected{background:#a4d8f0;border-color:#e7f7ff;box-shadow:0 0 0 2px #263945}
+/* MATHANIMATION HELP DOCS START */
+.help-modal{width:min(1060px,calc(100vw - 32px));height:min(88vh,920px);max-height:calc(100vh - 24px);padding:0;display:flex;flex-direction:column;overflow:hidden}
+.help-header{display:flex;align-items:center;gap:14px;padding:15px 19px;border-bottom:1px solid var(--line);background:#1b242a;flex:0 0 auto}
+.help-header>div{min-width:0;flex:1}.help-header h2{font-size:16px;margin:0 0 4px}.help-header p{margin:0;color:var(--muted);font-size:11px;line-height:1.4}
+.help-layout{display:grid;grid-template-columns:190px minmax(0,1fr);flex:1;min-height:0}
+.help-nav{overflow:auto;padding:15px 10px;border-right:1px solid var(--line);background:#161d22;display:flex;flex-direction:column;gap:4px}
+.help-nav a{display:block;padding:7px 9px;border-radius:5px;color:#aab8bf;text-decoration:none;font-size:11px;line-height:1.35}
+.help-nav a:hover{background:#26333b;color:#e5edf1}
+.help-content{overflow:auto;min-width:0;padding:19px 24px 30px;color:#cad4d9;font-size:12px;line-height:1.65;scroll-behavior:smooth}
+.help-content section{margin:0 0 25px;scroll-margin-top:12px}
+.help-content h3{margin:0 0 10px;color:#e4edf1;font-size:15px;font-weight:650}
+.help-content h4{margin:15px 0 6px;color:#c7d6de;font-size:12px}
+.help-content p{margin:7px 0 10px}.help-content ol,.help-content ul{padding-left:22px;margin:8px 0 12px}.help-content li{padding-left:2px;margin:4px 0}
+.help-content code{font-family:Consolas,ui-monospace,monospace;color:#c7e0ef;background:#10171b;border:1px solid #29363e;border-radius:4px;padding:1px 4px}
+.help-content pre{overflow:auto;padding:11px 13px;background:#10171b;border:1px solid #303c43;border-radius:7px;color:#c7e0ef;margin:8px 0 12px}
+.help-content pre code{padding:0;border:0;background:transparent;white-space:pre}
+.help-note,.help-example{margin:10px 0;padding:10px 12px;border:1px solid #394a54;border-left:3px solid #64869a;border-radius:6px;background:#172128;color:#b9c8d0}
+.help-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.help-grid>div{padding:9px 10px;border:1px solid #303d45;border-radius:6px;background:#151d22}.help-grid b{color:#d7e3e9}.help-grid p{margin:4px 0 0;color:#98a8b0;font-size:11px}
+.help-formula{text-align:center;padding:11px;border:1px solid #34434c;border-radius:6px;background:#111a20;color:#d9e8ef;font:14px Consolas,monospace;margin:10px 0}
+.help-table-wrap{overflow:auto}.help-table{width:100%;border-collapse:collapse;font-size:11px}.help-table th,.help-table td{text-align:left;padding:7px 9px;border-bottom:1px solid #303b42}.help-table th{width:150px;color:#d0dce2;font-family:Consolas,monospace;font-weight:500}.help-table td{color:#aebcc3}
+.help-footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:10px;color:#7f9099}
+@media(max-width:700px){.help-modal{width:calc(100vw - 14px);height:calc(100vh - 14px);max-height:none}.help-layout{grid-template-columns:1fr}.help-nav{display:none}.help-content{padding:15px}.help-grid{grid-template-columns:1fr}.help-header{padding:12px 14px}}
+/* MATHANIMATION HELP DOCS END */
 </style>
 </head>
 <body>
@@ -43,6 +67,7 @@
       <button class="btn" id="redoBtn" title="Повторить действие · Ctrl+Y" disabled>↷</button>
       <button class="btn optional" id="saveProjectBtn">Сохранить проект</button>
       <button class="btn primary" id="exportBtn">Экспорт видео</button>
+      <button class="btn" id="helpBtn" title="Открыть руководство MathAnimation" aria-label="Открыть справку">Справка</button>
       <input id="openFile" type="file" accept=".json,application/json" class="hidden">
     </div>
   </header>
@@ -198,6 +223,196 @@
     <div id="exportPercent" style="font-size:11px;color:#aebcc3">0%</div>
     <div class="modal-actions"><button class="btn" id="cancelExportBtn">Отмена</button><button class="btn primary hidden" id="closeExportBtn">Закрыть</button></div>
   </div>
+</div>
+<div class="modal-backdrop" id="helpModal">
+<div class="modal help-modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="help-header">
+    <div><h2 id="helpTitle">Справка MathAnimation</h2><p>Руководство по инструментам, анимации и примерам построений</p></div>
+    <button class="icon-btn" id="helpCloseBtn" title="Закрыть справку" aria-label="Закрыть справку">×</button>
+  </div>
+  <div class="help-layout">
+    <nav class="help-nav" aria-label="Разделы справки">
+      <a href="#help-start">Начало работы</a>
+      <a href="#help-objects">Библиотека объектов</a>
+      <a href="#help-graph">Точка и касательная на графике</a>
+      <a href="#help-surface">Движение по 3D-поверхности</a>
+      <a href="#help-field">Векторные поля и частицы</a>
+      <a href="#help-path">Траектории Безье</a>
+      <a href="#help-keys">Ключевые кадры и таймлайн</a>
+      <a href="#help-camera">3D-камера</a>
+      <a href="#help-geometry">Геометрия и группы</a>
+      <a href="#help-sequence">Постановщик анимации</a>
+      <a href="#help-expressions">Математические выражения</a>
+      <a href="#help-save">Сохранение и экспорт</a>
+      <a href="#help-shortcuts">Горячие клавиши</a>
+    </nav>
+    <article class="help-content" id="helpContent">
+      <section id="help-start">
+        <h3>Начало работы</h3>
+        <p>MathAnimation собирает математическую сцену из независимых объектов. Добавляй их через библиотеку слева, выбирай на холсте или временной шкале и редактируй в инспекторе справа.</p>
+        <ol>
+          <li>Добавь нужные элементы: формулу, график, фигуру или 3D-объект.</li>
+          <li>Выбери элемент и настрой его свойства в правой панели.</li>
+          <li>Установи начало и длительность появления.</li>
+          <li>Задай движение через ключевые кадры, траекторию Безье или специализированный инструмент.</li>
+          <li>Нажми <b>▶</b> на временной шкале для предпросмотра.</li>
+          <li>Сохрани проект в JSON и нажми «Экспорт видео», чтобы получить WebM.</li>
+        </ol>
+        <div class="help-note"><b>Подсказка.</b> В приложении есть контекстные подсказки в инспекторе. Выбери объект и прокрути правую панель: описание его параметров находится рядом с настройками.</div>
+      </section>
+      <section id="help-objects">
+        <h3>Библиотека объектов</h3>
+        <div class="help-grid">
+          <div><b>Текст и формулы</b><p>Заголовки, подписи и формулы LaTeX-подобного ввода.</p></div>
+          <div><b>Фигуры</b><p>Точки, окружности, отрезки, стрелки и прямоугольники.</p></div>
+          <div><b>Графики</b><p>График функции, точка с касательной, интеграл и суммы Римана.</p></div>
+          <div><b>Исследование отображений</b><p>Бифуркационная диаграмма рекуррентного соотношения.</p></div>
+          <div><b>Геометрия</b><p>Зависимые построения по опорным точкам: линии, углы, окружности, дуги и другие.</p></div>
+          <div><b>Векторные поля</b><p>Поле направлений и частицы с рассчитанными траекториями.</p></div>
+          <div><b>3D-геометрия</b><p>Поверхности, тела, кривые, векторы, точки, прямые, плоскости и сечения.</p></div>
+          <div><b>Физические модели</b><p>Бросок, маятник, пружина, орбиты, столкновения, взаимодействующие тела, электрические и магнитные поля.</p></div>
+        </div>
+        <p>После добавления объекта выдели его: доступные параметры и специализированные действия появятся справа.</p>
+      </section>
+      <section id="help-graph">
+        <h3>Точка и касательная на графике</h3>
+        <p>Инструмент <b>«Точка и касательная на графике»</b> создаёт зависимую точку на выбранной функции. Касательная и вертикальная направляющая пересчитываются по текущему значению абсциссы <code>x₀</code>.</p>
+        <ol>
+          <li>Добавь объект «График» и введи функцию, например <code>sin(x)</code>.</li>
+          <li>Выбери график и нажми в инспекторе <b>«Добавить точку и касательную»</b>. Можно также воспользоваться инструментом в левой панели после выбора графика.</li>
+          <li>Выбери созданную точку. Измени <code>x₀</code> в инспекторе или перетащи точку прямо по кривой.</li>
+          <li>Включи или отключи отображение касательной и вертикали.</li>
+        </ol>
+        <h4>Как анимировать движение точки и касательной</h4>
+        <ol>
+          <li>Выбери точку с касательной и установи время <code>0</code> на шкале.</li>
+          <li>Задай начальное <code>x₀</code>, например <code>-6.28</code>, и нажми <b>«+ Ключ»</b>.</li>
+          <li>Перемести указатель времени на <code>4</code> секунды.</li>
+          <li>Измени <code>x₀</code> на <code>6.28</code>. Поскольку первый ключ уже существует, изменение запишется как второй ключ.</li>
+          <li>Нажми ▶. Точка пройдёт по графику, а касательная будет следовать за ней.</li>
+        </ol>
+        <div class="help-example"><b>Пример</b><br>Функция: <code>sin(x)</code><br>Ключ 1: <code>t = 0</code>, <code>x₀ = -6.28</code><br>Ключ 2: <code>t = 4</code>, <code>x₀ = 6.28</code><br>Касательная вычисляется численно по текущей функции.</div>
+      </section>
+      <section id="help-surface">
+        <h3>Движение точки или вектора по 3D-поверхности</h3>
+        <p>3D-точку и пространственный вектор можно привязать к объекту «3D-поверхность». Ты задаёшь две координаты <code>x(t)</code> и <code>y(t)</code>, а приложение вычисляет высоту по формуле поверхности:</p>
+        <div class="help-formula">z(t) = f(x(t), y(t))</div>
+        <ol>
+          <li>Добавь «3D-поверхность» и задай <code>z = f(x,y)</code>.</li>
+          <li>Добавь «Точку в пространстве» или «Пространственный вектор».</li>
+          <li>Выбери этот объект и найди раздел <b>«Движение по 3D-поверхности»</b>.</li>
+          <li>В поле «Поверхность» выбери созданную поверхность.</li>
+          <li>Введи выражения <code>x(t)</code> и <code>y(t)</code>, диапазон параметра <code>t</code>, начало и длительность.</li>
+          <li>Настрой плавность, повтор и отображение траектории. Для вектора дополнительно настрой направление по касательной и длину.</li>
+          <li>Нажми ▶ для проверки.</li>
+        </ol>
+        <h4>Пример 1. Прямой проход</h4>
+        <pre><code>x(t) = t
+y(t) = 0
+t от -3.2 до 3.2</code></pre>
+        <h4>Пример 2. Окружность</h4>
+        <pre><code>x(t) = cos(t)
+y(t) = sin(t)
+t от 0 до 6.283</code></pre>
+        <h4>Пример 3. Спираль на поверхности</h4>
+        <pre><code>x(t) = 0.25*t*cos(t)
+y(t) = 0.25*t*sin(t)
+t от 0 до 12.566</code></pre>
+        <div class="help-note"><b>Важно.</b> Траектория должна оставаться внутри диапазонов X и Y поверхности. Если функция не определена в текущей точке или траектория выходит за область поверхности, объект может перестать отображаться на этом участке.</div>
+        <p>Для вектора включённый параметр <b>«Вектор направлен по касательной»</b> заставляет стрелку следовать по направлению движения. Направление оценивается по соседним точкам траектории. Параметр «Длина вектора» задаёт длину стрелки. Выключи касательную, чтобы оставить собственное направление вектора.</p>
+      </section>
+      <section id="help-field">
+        <h3>Векторные поля и частицы</h3>
+        <ol>
+          <li>Добавь «Векторное поле».</li>
+          <li>Задай компоненты <code>U(x,y)</code> и <code>V(x,y)</code>. Например, <code>U=-y</code>, <code>V=x</code> создаёт вращательное поле.</li>
+          <li>Нажми <b>«Добавить частицы в это поле»</b>.</li>
+          <li>Выбери слой частиц и настрой количество, распределение начальных точек, скорость симуляции, длину следа и поведение на границе.</li>
+        </ol>
+        <p>Движение рассчитывается по системе <code>dx/dt=U(x,y)</code>, <code>dy/dt=V(x,y)</code> методом RK4. Вариант «Свои точки» позволяет ввести начальные координаты в формате <code>x,y; x,y; ...</code>.</p>
+      </section>
+      <section id="help-path">
+        <h3>Траектория Безье для 2D-объектов</h3>
+        <p>Для поддерживаемого обычного объекта открой раздел <b>«Движение по траектории»</b> в инспекторе и создай путь. Кривая задаётся четырьмя контрольными точками:</p>
+        <ul><li><code>P0</code> — начало пути.</li><li><code>P1</code> и <code>P2</code> — управляют изгибом.</li><li><code>P3</code> — конец пути.</li></ul>
+        <p>Контрольные точки можно перетаскивать на холсте или редактировать координаты в инспекторе. Отдельно задаются время начала, длительность, плавность, видимость пути и следа. Это не тот же инструмент, что движение точки по графику: графическая точка управляется значением <code>x₀</code>.</p>
+      </section>
+      <section id="help-keys">
+        <h3>Ключевые кадры и временная шкала</h3>
+        <p>Ключ фиксирует выбранные анимируемые свойства в определённый момент времени.</p>
+        <ol>
+          <li>Выбери объект.</li>
+          <li>Установи указатель времени.</li>
+          <li>Нажми <b>«+ Ключ»</b> или клавишу <code>K</code>.</li>
+          <li>Перейди в другой момент и измени свойство. При наличии ключей приложение создаст или обновит ключ на этом времени.</li>
+          <li>Перетащи маркер на дорожке, чтобы изменить его время. Щелчок по маркеру перенесёт указатель времени к нему.</li>
+          <li>Кнопка <b>«− Ключ»</b> удаляет ключ около текущего времени.</li>
+        </ol>
+        <p>У большинства объектов маркеры находятся на их дорожке. Ключи общей камеры расположены на отдельной дорожке «Общая 3D-камера». Ключи групп находятся на дорожках групп.</p>
+        <p>Для объектов с параметром `x₀` (точка с касательной на графике) сначала поставь ключ в начальный момент. После этого изменение `x₀` в другом моменте станет следующим ключом.</p>
+      </section>
+      <section id="help-camera">
+        <h3>Управление общей 3D-камерой</h3>
+        <p>Все 3D-объекты используют общую камеру. В панели над холстом доступны режимы «Выбор», «Орбита» и «Панорама», а также фокус, вписывание и сброс камеры.</p>
+        <ul>
+          <li><b>Выбор (V):</b> перетаскивай 3D-объект, чтобы перемещать его. Перетаскивание пустого пространства 3D-сцены вращает камеру.</li>
+          <li><b>Орбита (O):</b> перетаскивание в области 3D-сцены вращает камеру.</li>
+          <li><b>Панорама (H):</b> перетаскивание сдвигает точку наблюдения.</li>
+          <li><b>Shift + перетаскивание</b> или средняя кнопка мыши — панорама.</li>
+          <li><b>Alt + перетаскивание 3D-объекта</b> — вращение камеры.</li>
+          <li><b>Колёсико</b> над 3D-сценой — приближение камеры; <b>Ctrl + колёсико</b> — масштаб холста.</li>
+          <li>Двойной щелчок по 3D-объекту или кнопка «Фокус 3D» фокусирует камеру.</li>
+        </ul>
+        <p>В инспекторе любого 3D-объекта доступны общие параметры камеры, сетки и координатных осей. Ключи камеры отображаются на отдельной дорожке таймлайна.</p>
+      </section>
+      <section id="help-geometry">
+        <h3>Геометрические построения и группы</h3>
+        <p>Нажми «Точка на холсте», затем щёлкни по свободному месту. Для выбора нескольких точек используй <code>Ctrl</code> или <code>Cmd</code> + щелчок. Выбранные точки становятся исходными объектами для построений.</p>
+        <p>Левая панель позволяет создать отрезок, прямую, многоугольник, окружность, угол, середину, биссектрису, серединный перпендикуляр, параллельную или перпендикулярную прямую, пересечение, проекцию, касательную, хорду, дугу и сектор. Зависимые объекты перестраиваются при перемещении опорных точек.</p>
+        <p>Выбери несколько объектов и нажми <code>Ctrl+G</code>, чтобы сгруппировать их. <code>Ctrl+Shift+G</code> разгруппирует выбранную группу.</p>
+      </section>
+      <section id="help-sequence">
+        <h3>Постановщик анимации</h3>
+        <p>Кнопка <b>«+ Постановщик»</b> на временной шкале открывает редактор композиций. Он позволяет назначить одному или нескольким объектам действия без ручной расстановки множества ключей.</p>
+        <ul>
+          <li><b>Последовательно:</b> действия выполняются по очереди сверху вниз, с заданной паузой.</li>
+          <li><b>Одновременно:</b> действия запускаются от общего времени начала с индивидуальными смещениями.</li>
+        </ul>
+        <p>Доступны действия: перемещение, появление, исчезновение, масштабирование, поворот, изменение цвета и импульсное выделение. У каждого действия есть длительность и плавность.</p>
+      </section>
+      <section id="help-expressions">
+        <h3>Математические выражения</h3>
+        <p>Для математических графиков и 3D-объектов используй обычные выражения, а не JavaScript. Поддерживаются арифметика, степени через <code>^</code>, скобки, неявное умножение, константы <code>pi</code>, <code>e</code>, <code>tau</code> и функции <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>sqrt</code>, <code>abs</code>, <code>exp</code>, <code>ln</code>, <code>log</code>, <code>min</code>, <code>max</code> и другие стандартные функции из парсера.</p>
+        <p>Тригонометрические функции используют радианы. Переменные зависят от инструмента: для графика — <code>x</code>; для поверхности — <code>x,y</code>; для параметрической кривой и движения по поверхности — <code>t</code>. Параметры поверхности `a` и `b` доступны в формулах движения.</p>
+        <div class="help-example"><b>Примеры выражений</b><br><code>x^2</code><br><code>sin(x)/x</code><br><code>exp(-x^2)</code><br><code>sin(sqrt(x^2+y^2))</code><br><code>cos(t), sin(t), t/4</code></div>
+      </section>
+      <section id="help-save">
+        <h3>Сохранение и экспорт</h3>
+        <p>Приложение автоматически сохраняет текущий проект в локальном хранилище браузера. Для резервной копии и переноса на другое устройство используй кнопку <b>«Сохранить проект»</b>: будет скачан JSON-файл. Кнопка «Открыть» загружает ранее сохранённый JSON.</p>
+        <p>Экспорт видео создаёт WebM 1920×1080 при 30 кадрах/с. Экспорт выполняется покадровым рендерингом сцены, а не записью экрана. Браузер должен поддерживать `MediaRecorder` и `captureStream()`. Аудиодорожка не создаётся.</p>
+        <div class="help-note"><b>Важно.</b> Локальное автосохранение не заменяет JSON-копию. Очистка данных браузера или сайта может удалить автосохранённый проект.</div>
+      </section>
+      <section id="help-shortcuts">
+        <h3>Горячие клавиши</h3>
+        <div class="help-table-wrap"><table class="help-table"><tbody>
+          <tr><th>Ctrl + Z</th><td>Отменить действие</td></tr>
+          <tr><th>Ctrl + Y</th><td>Повторить действие</td></tr>
+          <tr><th>Ctrl + D</th><td>Дублировать объект</td></tr>
+          <tr><th>Delete</th><td>Удалить выбранное</td></tr>
+          <tr><th>K</th><td>Добавить ключевой кадр</td></tr>
+          <tr><th>Space</th><td>Воспроизведение / пауза</td></tr>
+          <tr><th>Esc</th><td>Вернуться к режиму выбора / снять выделение</td></tr>
+          <tr><th>Ctrl + G</th><td>Группировать</td></tr>
+          <tr><th>Ctrl + Shift + G</th><td>Разгруппировать</td></tr>
+          <tr><th>V / O / H</th><td>Выбор / Орбита / Панорама</td></tr>
+          <tr><th>F</th><td>Фокус 3D-камеры</td></tr>
+        </tbody></table></div>
+      </section>
+      <p class="help-footer">Если объект не отображается на траектории, проверь диапазоны функции, область поверхности и значения параметров. После изменений сохрани проект в JSON.</p>
+    </article>
+  </div>
+</div>
+
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -3125,6 +3340,20 @@
   $('seqCancel').addEventListener('click',closeSequenceEditor);
   $('sequenceCloseX').addEventListener('click',closeSequenceEditor);
   $('sequenceModal').addEventListener('click',e=>{if(e.target===$('sequenceModal'))closeSequenceEditor();});
+  // MATHANIMATION HELP DOCS START
+  const helpModal=$('helpModal');
+  const closeHelp=()=>{helpModal.style.display='none';$('helpBtn').focus();};
+  $('helpBtn').addEventListener('click',()=>{helpModal.style.display='flex';$('helpCloseBtn').focus();});
+  $('helpCloseBtn').addEventListener('click',closeHelp);
+  helpModal.addEventListener('click',e=>{if(e.target===helpModal)closeHelp();});
+  helpModal.querySelectorAll('.help-nav a').forEach(link=>link.addEventListener('click',e=>{
+    e.preventDefault();const target=helpModal.querySelector(link.getAttribute('href'));if(target)target.scrollIntoView({behavior:'smooth',block:'start'});
+  }));
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&helpModal.style.display==='flex'){e.preventDefault();e.stopPropagation();closeHelp();}
+  });
+  // MATHANIMATION HELP DOCS END
+
 
   // UI wiring
   document.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>addObject(b.dataset.add)));
