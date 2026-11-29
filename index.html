@@ -202,11 +202,17 @@
   const $=id=>document.getElementById(id);
   const stage=$('stageSvg'), inspector=$('inspector'), timelineInner=$('timelineInner');
   const stageView={zoom:1,cx:960,cy:540};
+  let stageViewRefreshTimer=0;
   function applyStageView(){
     const zoom=clamp(Number(stageView.zoom)||1,.2,4),width=W/zoom,height=H/zoom;
     stageView.zoom=zoom;
     stage.setAttribute('viewBox',`${stageView.cx-width/2} ${stageView.cy-height/2} ${width} ${height}`);
     const label=$('zoomLabel');if(label)label.textContent=`${Math.round(zoom*100)}%`;
+    if(stageViewRefreshTimer)clearTimeout(stageViewRefreshTimer);
+    stageViewRefreshTimer=setTimeout(()=>{
+      stageViewRefreshTimer=0;
+      if(project)renderStage();
+    },90);
   }
   function fitStageToContent(){
     const groupedIds=new Set(),boxes=[];
@@ -219,6 +225,8 @@
     stageView.cx=(left+right)/2;stageView.cy=(top+bottom)/2;stageView.zoom=clamp(Math.min(W/contentW,H/contentH),.2,1.8);applyStageView();notify('Содержимое вписано в рабочую область');
   }
   inspector.addEventListener('click',e=>{
+    const deleteButton=e.target.closest('#deleteObj,#deleteGroup,#deleteSelection');
+    if(deleteButton){e.preventDefault();deleteCurrentSelection();return;}
     const button=e.target.closest('#createFieldParticles');if(!button)return;
     e.preventDefault();createFieldParticlesFor(selected());
   });
@@ -1002,12 +1010,28 @@
     if(selectedGroupId&&!project.groups.some(g=>g.id===selectedGroupId))selectedGroupId=null;
     return remove;
   }
+  function deleteCurrentSelection(){
+    const group=selectedGroup();
+    const requestedIds=group?(group.elementIds||[]):selectedIds.length?selectedIds:selectedId?[selectedId]:[];
+    const ids=[...new Set(requestedIds)].filter(id=>project.elements.some(o=>o.id===id));
+    if(!group&&!ids.length){
+      if(selectedId||selectedGroupId||selectedIds.length){selectedId=null;selectedGroupId=null;selectedIds=[];renderAll();}
+      return false;
+    }
+    pushHistory();
+    const removed=ids.length?removeElementsByIds(ids):new Set();
+    if(group)project.groups=project.groups.filter(item=>item.id!==group.id);
+    selectedId=null;selectedGroupId=null;selectedIds=[];
+    renderAll();
+    notify(group?'Группа и её объекты удалены':`Удалено объектов: ${removed.size||ids.length}`);
+    return true;
+  }
   function createFieldParticlesFor(field){
     if(!field||field.type!=='vectorField')return;
     pushHistory();const particles=makeObject('fieldParticles');particles.fieldId=field.id;particles.x=field.x;particles.y=field.y;particles.w=field.w;particles.h=field.h;particles.start=currentTime;
     project.elements.push(particles);selectedId=particles.id;selectedIds=[];selectedGroupId=null;renderAll();notify('Слой частиц создан для выбранного поля');
   }
-  function deleteSelectedGroup(){const g=selectedGroup();if(!g)return;pushHistory();const groupId=g.id;removeElementsByIds(g.elementIds);project.groups=project.groups.filter(item=>item.id!==groupId);selectedGroupId=null;renderAll();notify('Группа и её объекты удалены');}
+  function deleteSelectedGroup(){deleteCurrentSelection();}
   function duplicateGroup(){const g=selectedGroup();if(!g)return;pushHistory();const copy=structuredClone(g);copy.id=uid();copy.name=(copy.name||'Группа')+' — копия';copy.tx=(Number(copy.tx)||0)+60;copy.ty=(Number(copy.ty)||0)+45;copy.elementIds=[];
     const idMap=new Map();const children=groupMembers(g).map(source=>{const child=structuredClone(source);child.id=uid();child.groupId=copy.id;idMap.set(source.id,child.id);copy.elementIds.push(child.id);return child;});
     children.forEach(child=>{if(Array.isArray(child.pointIds))child.pointIds=child.pointIds.map(id=>idMap.get(id)||id);if(child.construction?.kind==='midpoint')child.construction.pointIds=child.construction.pointIds.map(id=>idMap.get(id)||id);if(child.construction?.kind==='lineIntersection')child.construction.lineIds=child.construction.lineIds.map(id=>idMap.get(id)||id);if(child.lineId)child.lineId=idMap.get(child.lineId)||child.lineId;if(child.throughPointId)child.throughPointId=idMap.get(child.throughPointId)||child.throughPointId;});
@@ -2372,6 +2396,7 @@
   }
   function syncStageToolMode(){const control=$('stageToolMode');if(control&&control.value!==stageToolMode)control.value=stageToolMode;stage.style.cursor=stageToolMode==='orbit'?'grab':stageToolMode==='pan'?'move':'default';}
   function renderStage(){
+    if(stageViewRefreshTimer){clearTimeout(stageViewRefreshTimer);stageViewRefreshTimer=0;}
     stage.innerHTML=sceneMarkup(currentTime).replace(/^<svg[^>]*>|<\/svg>$/g,'');
     const g=selectedGroup();if(g)renderGroupSelectionHandles(g);else if(selectedIds.length>1)renderMultiSelectionHandles();else {const o=selected();if(o){if(is3DObject(o))render3DSelectionOutline(o);else renderSelectionHandles(o);if(o.motionPath)renderMotionPathHandles(o);if(o.type==='graphProbe')renderGraphProbeHandle(o);}}
     $('groupBtn').disabled=selectedIds.length<2;$('ungroupBtn').disabled=!g;
@@ -2387,13 +2412,13 @@
     const group=selectedGroup();
     if(group){
       const view=groupAtTime(group,currentTime),bounds=groupBoundsAt(group,currentTime);
-      inspector.innerHTML=`<div class="inspector-head"><div class="inspector-type">Группа · ${group.elementIds.length} объектов</div><div class="inspector-actions"><button class="icon-btn" id="duplicateGroup" title="Дублировать группу">⧉</button><button class="icon-btn" id="ungroupSelected" title="Разгруппировать">⇱</button><button class="icon-btn" id="deleteGroup" title="Удалить группу вместе с объектами">×</button></div></div><div class="field"><label>Название группы</label><input data-group-name value="${esc(group.name)}"></div><div class="field-help">Группа ведёт себя как единый объект. Перемещай её на холсте, меняй общий масштаб маркерами или задавай поворот ниже.</div><div class="inspector-sep"></div><div class="section-title">Трансформация группы</div><div class="field-row"><div class="field"><label>Смещение X</label><input data-group-prop="tx" type="number" step="any" value="${Number(view.tx).toFixed(1)}"></div><div class="field"><label>Смещение Y</label><input data-group-prop="ty" type="number" step="any" value="${Number(view.ty).toFixed(1)}"></div></div><div class="field-row"><div class="field"><label>Масштаб X</label><input data-group-prop="scaleX" type="number" min="0.05" max="20" step="0.05" value="${Number(view.scaleX).toFixed(3)}"></div><div class="field"><label>Масштаб Y</label><input data-group-prop="scaleY" type="number" min="0.05" max="20" step="0.05" value="${Number(view.scaleY).toFixed(3)}"></div></div><div class="field-row"><div class="field"><label>Поворот, °</label><input data-group-prop="rotation" type="number" step="1" value="${Number(view.rotation).toFixed(1)}"></div><div class="field"><label>Прозрачность</label><input data-group-prop="opacity" type="number" min="0" max="1" step="0.05" value="${Number(view.opacity).toFixed(2)}"></div></div><div class="field-help">Габариты на холсте: ${Math.round(bounds.width)} × ${Math.round(bounds.height)}. Положение и масштаб группы можно анимировать ключевыми кадрами.</div><div class="inspector-sep"></div><div class="section-title">Анимация группы</div><div class="field-row"><button class="btn primary" id="groupAddKey">＋ Ключ в ${fmt(currentTime)}</button><button class="btn" id="groupRemoveKey">− Удалить ключ</button></div><div class="field"><label>Плавность между ключами</label><select data-group-easing><option value="smooth" ${(group.keyframeEasing||'smooth')==='smooth'?'selected':''}>Плавно</option><option value="linear" ${group.keyframeEasing==='linear'?'selected':''}>Линейно</option></select></div><div class="field-help">Ключи группы управляют общим смещением, масштабом, поворотом и прозрачностью всех элементов.</div><div class="inspector-sep"></div><div class="section-title">Состав группы</div><div class="field-help">${groupMembers(group).map(o=>esc(o.name||typeLabel(o))).join('<br>')}</div>`;
+      inspector.innerHTML=`<div class="inspector-head"><div class="inspector-type">Группа · ${group.elementIds.length} объектов</div><div class="inspector-actions"><button class="icon-btn" id="duplicateGroup" title="Дублировать группу">⧉</button><button class="icon-btn" id="ungroupSelected" title="Разгруппировать">⇱</button><button type="button" class="icon-btn" id="deleteGroup" title="Удалить группу вместе с объектами">×</button></div></div><div class="field"><label>Название группы</label><input data-group-name value="${esc(group.name)}"></div><div class="field-help">Группа ведёт себя как единый объект. Перемещай её на холсте, меняй общий масштаб маркерами или задавай поворот ниже.</div><div class="inspector-sep"></div><div class="section-title">Трансформация группы</div><div class="field-row"><div class="field"><label>Смещение X</label><input data-group-prop="tx" type="number" step="any" value="${Number(view.tx).toFixed(1)}"></div><div class="field"><label>Смещение Y</label><input data-group-prop="ty" type="number" step="any" value="${Number(view.ty).toFixed(1)}"></div></div><div class="field-row"><div class="field"><label>Масштаб X</label><input data-group-prop="scaleX" type="number" min="0.05" max="20" step="0.05" value="${Number(view.scaleX).toFixed(3)}"></div><div class="field"><label>Масштаб Y</label><input data-group-prop="scaleY" type="number" min="0.05" max="20" step="0.05" value="${Number(view.scaleY).toFixed(3)}"></div></div><div class="field-row"><div class="field"><label>Поворот, °</label><input data-group-prop="rotation" type="number" step="1" value="${Number(view.rotation).toFixed(1)}"></div><div class="field"><label>Прозрачность</label><input data-group-prop="opacity" type="number" min="0" max="1" step="0.05" value="${Number(view.opacity).toFixed(2)}"></div></div><div class="field-help">Габариты на холсте: ${Math.round(bounds.width)} × ${Math.round(bounds.height)}. Положение и масштаб группы можно анимировать ключевыми кадрами.</div><div class="inspector-sep"></div><div class="section-title">Анимация группы</div><div class="field-row"><button class="btn primary" id="groupAddKey">＋ Ключ в ${fmt(currentTime)}</button><button class="btn" id="groupRemoveKey">− Удалить ключ</button></div><div class="field"><label>Плавность между ключами</label><select data-group-easing><option value="smooth" ${(group.keyframeEasing||'smooth')==='smooth'?'selected':''}>Плавно</option><option value="linear" ${group.keyframeEasing==='linear'?'selected':''}>Линейно</option></select></div><div class="field-help">Ключи группы управляют общим смещением, масштабом, поворотом и прозрачностью всех элементов.</div><div class="inspector-sep"></div><div class="section-title">Состав группы</div><div class="field-help">${groupMembers(group).map(o=>esc(o.name||typeLabel(o))).join('<br>')}</div>`;
       bindGroupInspector();return;
     }
-    if(selectedIds.length>1){const points=selectedPointIds(),labels=points.map(id=>project.elements.find(o=>o.id===id)?.pointLabel||'?');inspector.innerHTML=`<div class="inspector-head"><div class="inspector-type">Выбрано объектов: ${selectedIds.length}</div></div><div class="right-empty">${points.length===selectedIds.length?`Выбраны геометрические точки: ${labels.join(' → ')}. Порядок выбора задаёт порядок вершин и лучей.`:'Объекты выделены множественным выбором. Объедини их в группу, чтобы перемещать, масштабировать и анимировать вместе.'}</div><button class="btn primary" id="createGroupInspector" style="width:100%">Сгруппировать выбранные</button>`;$('createGroupInspector').addEventListener('click',createGroupFromSelection);return;}
+    if(selectedIds.length>0){const count=selectedIds.length,points=selectedPointIds(),labels=points.map(id=>project.elements.find(o=>o.id===id)?.pointLabel||'?'),selectionText=count===1?'Выбран объект: 1':'Выбрано объектов: '+count,description=points.length===count?`Выбраны геометрические точки: ${labels.join(' → ')}. Порядок выбора задаёт порядок вершин и лучей.`:'Объекты выделены множественным выбором. Объедини их в группу, чтобы перемещать, масштабировать и анимировать вместе.';inspector.innerHTML=`<div class="inspector-head"><div class="inspector-type">${selectionText}</div><div class="inspector-actions"><button type="button" class="icon-btn" id="deleteSelection" title="Удалить выбранные объекты">×</button></div></div><div class="right-empty">${description}</div>${count>1?'<button type="button" class="btn primary" id="createGroupInspector" style="width:100%">Сгруппировать выбранные</button>':''}`;if(count>1)$('createGroupInspector').addEventListener('click',createGroupFromSelection);return;}
     const o=selected();if(!o){inspector.innerHTML=`<div class="right-empty">Выбери объект на сцене или на временной шкале. Здесь появятся параметры оформления, положения и анимации.</div><hr class="inspector-sep"><div class="section-title">Параметры проекта</div>${field('Цвет фона','background',project.meta.background,'color')}<div class="field"><label>Длительность, сек.</label><input data-project="duration" type="number" min="3" max="300" value="${project.meta.duration}"></div>`;bindInspector();return;}
     const view=objectAtTime(o,currentTime);
-    let html=`<div class="inspector-head"><div class="inspector-type">${typeLabel(o)}</div><div class="inspector-actions"><button class="icon-btn" id="centerObj" title="Центрировать на холсте">⊙</button><button class="icon-btn" id="duplicateObj" title="Дублировать">⧉</button><button class="icon-btn" id="moveUpObj" title="На передний план">↑</button><button class="icon-btn" id="deleteObj" title="Удалить">×</button></div></div>`;
+    let html=`<div class="inspector-head"><div class="inspector-type">${typeLabel(o)}</div><div class="inspector-actions"><button class="icon-btn" id="centerObj" title="Центрировать на холсте">⊙</button><button class="icon-btn" id="duplicateObj" title="Дублировать">⧉</button><button class="icon-btn" id="moveUpObj" title="На передний план">↑</button><button type="button" class="icon-btn" id="deleteObj" title="Удалить">×</button></div></div>`;
     html+=field('Название','name',o.name);
     if(o.type==='geoPoint'){
       html+=`<div class="field-row">${field('Обозначение точки','pointLabel',o.pointLabel||'A')}${field('Размер точки','w',Math.round(view.w||28),'number','min="10" max="80"')}</div>`;
@@ -2618,7 +2643,6 @@
     });
     $('clearFormulaMorph')?.addEventListener('click',()=>{if(!(o.formulaMorphs||[]).length)return;pushHistory();o.formulaMorphs=[];renderAll();notify('Замена формулы сброшена');});
     $('duplicateObj')?.addEventListener('click',duplicateSelected);
-    $('deleteObj')?.addEventListener('click',()=>{pushHistory();removeElementsByIds([o.id]);renderAll();});
     $('moveUpObj')?.addEventListener('click',()=>{const i=project.elements.findIndex(x=>x.id===o.id);if(i>=0&&i<project.elements.length-1){pushHistory();const [it]=project.elements.splice(i,1);project.elements.push(it);renderAll();}});
     $('centerObj')?.addEventListener('click',()=>{pushHistory();const view=objectAtTime(o,currentTime);view.x=W/2;view.y=H/2;writeObjectAtTime(o,currentTime,view,['x','y']);renderAll();notify('Объект центрирован на холсте');});
   }
@@ -2634,7 +2658,7 @@
     const name=inspector.querySelector('[data-group-name]');if(name){name.addEventListener('focus',()=>{name._historyBefore=stateSnapshot();});name.addEventListener('change',()=>{takeEditSnapshot(name);g.name=name.value||'Группа';renderAll();});}
     const easing=inspector.querySelector('[data-group-easing]');if(easing)easing.addEventListener('change',()=>{pushHistory();g.keyframeEasing=easing.value;renderAll();});
     $('groupAddKey')?.addEventListener('click',()=>addGroupKeyframe(g));$('groupRemoveKey')?.addEventListener('click',()=>removeGroupKeyframe(g));
-    $('ungroupSelected')?.addEventListener('click',ungroupSelected);$('deleteGroup')?.addEventListener('click',deleteSelectedGroup);$('duplicateGroup')?.addEventListener('click',duplicateGroup);
+    $('ungroupSelected')?.addEventListener('click',ungroupSelected);$('duplicateGroup')?.addEventListener('click',duplicateGroup);
   }
   function bindInspector(){
     inspector.querySelectorAll('[data-prop]').forEach(el=>{
@@ -2957,7 +2981,10 @@
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'&&!formFocused){e.preventDefault();redo();return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&!formFocused){if(selectedId||selectedGroupId){e.preventDefault();duplicateSelected();}return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'&&!formFocused){e.preventDefault();if(e.shiftKey)ungroupSelected();else createGroupFromSelection();return;}
-    if((e.key==='Delete'||e.key==='Backspace')&&!formFocused&&!buttonFocused){if(e.key==='Backspace')e.preventDefault();if(selectedGroupId){e.preventDefault();deleteSelectedGroup();return;}if(selectedIds.length){e.preventDefault();pushHistory();removeElementsByIds(selectedIds);selectedIds=[];renderAll();return;}if(selectedId){e.preventDefault();pushHistory();removeElementsByIds([selectedId]);renderAll();return;}}
+    if((e.key==='Delete'||e.key==='Backspace')&&!formFocused){
+      const deleted=deleteCurrentSelection();
+      if(deleted||e.key==='Backspace'){e.preventDefault();if(deleted)return;}
+    }
     if(e.key.toLowerCase()==='k'&&!formFocused&&!buttonFocused&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&selectedId){e.preventDefault();addCurrentKeyframe();return;}
     if(e.key.toLowerCase()==='f'&&!formFocused&&!buttonFocused&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&selectedId&&is3DObject(selected())){e.preventDefault();focus3DObject();return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!formFocused){e.preventDefault();saveProject();return;}
@@ -3126,7 +3153,9 @@
     const p0=stagePoint(e),view=objectAtTime(o,currentTime);stageDrag={kind:'object',id,startX:view.x,startY:view.y,pointerX:p0.x,pointerY:p0.y,moved:false,historyCommitted:false};
     captureStagePointer(e);e.preventDefault();
   });
-  stage.addEventListener('pointermove',e=>{
+  window.addEventListener('pointermove',e=>{
+    if(activeStagePointerId===null||e.pointerId!==activeStagePointerId)return;
+    if(!stageDrag&&!stageResize)return;
     const p=stagePoint(e);
     if(stageDrag?.kind==='cameraOrbit'){
       const dx=e.clientX-stageDrag.pointerClientX,dy=e.clientY-stageDrag.pointerClientY;
@@ -3192,7 +3221,7 @@
     const o=project.elements.find(x=>x.id===stageDrag.id);if(!o)return;
     const view=objectAtTime(o,currentTime);view.x=clamp(snapCoordinate(Math.round(stageDrag.startX+dx)),0,W);view.y=clamp(snapCoordinate(Math.round(stageDrag.startY+dy)),0,H);writeObjectAtTime(o,currentTime,view,['x','y']);
     renderStage();refreshGeometryFields(o);
-  });
+  },{capture:true});
   const finishStageManipulation=e=>{if(e&&activeStagePointerId!==null&&e.pointerId!==activeStagePointerId)return;if(!stageDrag&&!stageResize){activeStagePointerId=null;return;}stageDrag=null;stageResize=null;activeStagePointerId=null;syncStageToolMode();renderAll();};
   window.addEventListener('pointerup',finishStageManipulation);window.addEventListener('pointercancel',finishStageManipulation);window.addEventListener('blur',()=>finishStageManipulation());stage.addEventListener('lostpointercapture',finishStageManipulation);
   stage.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey)return;const node=e.target.closest('[id^="obj-"]');if(node){const o=project.elements.find(item=>item.id===node.id.slice(4)),group=groupForElement(o);selectedIds=[];if(group){selectedGroupId=group.id;selectedId=null;}else{selectedGroupId=null;selectedId=node.id.slice(4);}renderStage();renderInspector();renderTimeline();}});
