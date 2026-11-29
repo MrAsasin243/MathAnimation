@@ -3875,7 +3875,7 @@ window.__MA__={redoAction:(...a)=>{if(typeof redo==='function')return redo(...a)
  get playing(){return (typeof playing!=='undefined'&&!!playing)||(typeof isPlaying!=='undefined'&&!!isPlaying);},
  renderAll:typeof renderAll!=='undefined'?renderAll:null,
  pushHistory:typeof pushHistory!=='undefined'?pushHistory:null,
- undoAction:typeof undoAction!=='undefined'?undoAction:null,
+ undoAction:(...a)=>{const f=(typeof undo==='function'?undo:(typeof undoAction==='function'?undoAction:null));if(typeof f==='function')return f(...a);window.dispatchEvent(new KeyboardEvent('keydown',{key:'z',code:'KeyZ',ctrlKey:true,bubbles:true,cancelable:true}));},
  upsertKeyframe:typeof upsertKeyframe!=='undefined'?upsertKeyframe:null,
  objectAtTime:typeof objectAtTime!=='undefined'?objectAtTime:null,
  project3DPoint:typeof project3DPoint!=='undefined'?project3DPoint:null,
