@@ -24,6 +24,11 @@
 .sequence-track-row{height:39px;display:flex;border-bottom:1px solid #252e34;position:relative}
 .sequence-track-row .track-label .track-dot{background:#b89a70}
 @media(max-width:700px){.sequence-layout{grid-template-columns:1fr}.sequence-modal{max-height:94vh}}
+
+/* MathAnimation 3D camera timeline patch */
+.camera-track-row .track-label .track-dot{background:#82b5d5}
+.key-marker.camera-key-marker{background:#557e99;border-color:#b7d7e8}
+.key-marker.camera-key-marker.selected{background:#a4d8f0;border-color:#e7f7ff;box-shadow:0 0 0 2px #263945}
 </style>
 </head>
 <body>
@@ -401,6 +406,7 @@
   }
   function addCamera3DKeyframe(){
     const st=camera3DAt(currentTime),c=project.meta.camera3d;
+    pushHistory();
     let k=c.keyframes.find(k=>Math.abs(k.time-currentTime)<.025);
     if(!k){k={id:uid(),time:currentTime,props:{}};c.keyframes.push(k);}
     for(const key of CAMERA3D_ANIM_PROPS)k.props[key]=st[key];
@@ -409,7 +415,7 @@
   function removeCamera3DKeyframe(){
     const c=project.meta.camera3d,k=c.keyframes.find(k=>Math.abs(k.time-currentTime)<.06);
     if(!k){notify('В текущий момент нет ключа камеры');return;}
-    c.keyframes=c.keyframes.filter(item=>item!==k);renderAll();notify('Ключ камеры удалён');
+    pushHistory();c.keyframes=c.keyframes.filter(item=>item!==k);renderAll();notify('Ключ камеры удалён');
   }
   function is3DObject(o){return !!o&&['surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','magneticField3d','lorentzParticle3d'].includes(o.type);}
 
@@ -2688,7 +2694,7 @@
         if(['cameraYaw','cameraPitch','cameraRoll','cameraZoom','cameraDistance','cameraTargetX','cameraTargetY','cameraTargetZ','showGrid3d','gridPlane3d','cameraProjection','sceneCenterX','sceneCenterY','sceneWidth','sceneHeight','sceneShowAxes'].includes(prop)){
           const map={showGrid3d:'showGrid',gridPlane3d:'gridPlane',cameraProjection:'projection',cameraTargetX:'targetX',cameraTargetY:'targetY',cameraTargetZ:'targetZ',sceneCenterX:'centerX',sceneCenterY:'centerY',sceneWidth:'viewportWidth',sceneHeight:'viewportHeight',sceneShowAxes:'showAxes'},key=map[prop]||prop;
           if(key==='centerX')v=clamp(Number(v),0,W);if(key==='centerY')v=clamp(Number(v),0,H);if(['targetX','targetY','targetZ'].includes(key))v=clamp(Number(v),-100,100);if(key==='viewportWidth')v=clamp(Number(v)||900,320,W);if(key==='viewportHeight')v=clamp(Number(v)||700,240,H);
-          if(key==='gridPlane'||key==='projection'){project.meta.camera3d[key]=v;renderStage();renderInspector();scheduleSave();return;}writeCamera3DAt(currentTime,{[key]:v});renderStage();renderInspector();scheduleSave();return;
+          if(['showGrid','showAxes','gridPlane','projection'].includes(key)){project.meta.camera3d[key]=v;renderStage();renderInspector();scheduleSave();return;}writeCamera3DAt(currentTime,{[key]:v});renderStage();renderInspector();scheduleSave();return;
         }
         if(KEYFRAME_PROPS.includes(prop)&&Array.isArray(o.keyframes)&&o.keyframes.length)upsertKeyframe(o,currentTime,{[prop]:v});
         else o[prop]=v;
@@ -2784,6 +2790,11 @@
       const morphSpan=morphTracks.map((m,i)=>`<div class="morph-span ${o.type==='formula'?'formula':''}" style="left:${m.start*PX_PER_SEC}px;width:${Math.max(3,m.duration*PX_PER_SEC)}px" title="${o.type==='formula'?'Замена формулы':'Преобразование формы'} ${i+1} · ${fmt(m.start)}–${fmt(m.start+m.duration)}"></div>`).join('');
       html+=`<div class="track-row" data-track="${o.id}"><div class="track-label"><span class="track-dot"></span><span>${esc(label)}</span></div><div class="track-lane" data-lane="${o.id}" style="width:${contentW}px;flex:none"><div class="clip ${klass} ${selectedId===o.id?'selected':''}" data-clip="${o.id}" style="left:${o.start*PX_PER_SEC}px;width:${Math.max(24,o.duration*PX_PER_SEC)}px">${esc(label)} · ${o.animation==='none'?'—':o.animation}</div>${morphSpan}${markers}</div></div>`;
     });
+    const cameraKeys=project.meta.camera3d?.keyframes||[];
+    if(cameraKeys.length||project.elements.some(is3DObject)){
+      const cameraMarkers=cameraKeys.map(k=>`<button class="key-marker camera-key-marker ${Math.abs(k.time-currentTime)<.04?'selected':''}" data-camera-key="${esc(k.id)}" data-key-time="${k.time}" style="left:${k.time*PX_PER_SEC}px" title="Ключ общей 3D-камеры · ${fmt(k.time)} · щёлкни для перехода" aria-label="Перейти к ключу камеры ${fmt(k.time)}"></button>`).join('');
+      html+=`<div class="track-row camera-track-row"><div class="track-label"><span class="track-dot"></span><span>Общая 3D-камера</span></div><div class="track-lane" data-camera-lane style="width:${contentW}px;flex:none">${cameraMarkers}</div></div>`;
+    }
     (project.groups||[]).forEach(g=>{
       const label=`▣ ${g.name||'Группа'}`,markers=(g.keyframes||[]).map(k=>`<button class="key-marker ${selectedGroupId===g.id&&Math.abs(k.time-currentTime)<.04?'selected':''}" data-group-key="${g.id}" data-key-id="${k.id}" data-key-time="${k.time}" style="left:${k.time*PX_PER_SEC}px" title="Ключ группы · ${fmt(k.time)}"></button>`).join('');
       const members=groupMembers(g),start=Math.min(...members.map(o=>o.start)),end=Math.max(...members.map(o=>o.start+o.duration));
@@ -2841,6 +2852,16 @@
         const finish=()=>{marker.removeEventListener('pointermove',move);marker.removeEventListener('pointerup',finish);marker.removeEventListener('pointercancel',finish);if(moved){marker.dataset.dragged='1';setTimeout(()=>renderAll(),0);}};marker.addEventListener('pointermove',move);marker.addEventListener('pointerup',finish);marker.addEventListener('pointercancel',finish);
       });
       marker.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(marker.dataset.dragged==='1'){delete marker.dataset.dragged;return;}selectedGroupId=marker.dataset.groupKey;selectedId=null;selectedIds=[];pause();setTime(Number(marker.dataset.keyTime));renderAll();});
+    });
+    timelineInner.querySelectorAll('[data-camera-key]').forEach(marker=>{
+      marker.addEventListener('click',e=>{
+        e.preventDefault();e.stopPropagation();
+        const camera=project.meta.camera3d,key=(camera?.keyframes||[]).find(item=>item.id===marker.dataset.cameraKey);
+        if(!key)return;
+        pause();selectedIds=[];selectedGroupId=null;
+        const sceneObject=project.elements.find(is3DObject);selectedId=sceneObject?.id||null;
+        setTime(Number(key.time));renderInspector();renderTimeline();
+      });
     });
     timelineInner.querySelectorAll('[data-group-clip]').forEach(clip=>clip.addEventListener('click',e=>{e.stopPropagation();selectedGroupId=clip.dataset.groupClip;selectedId=null;selectedIds=[];renderAll();}));
     timelineInner.querySelectorAll('[data-sequence-clip]').forEach(clip=>clip.addEventListener('click',e=>{e.stopPropagation();openSequenceEditor(clip.dataset.sequenceClip);}));
