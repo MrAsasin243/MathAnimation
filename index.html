@@ -25,6 +25,16 @@
 .sequence-track-row .track-label .track-dot{background:#b89a70}
 @media(max-width:700px){.sequence-layout{grid-template-columns:1fr}.sequence-modal{max-height:94vh}}
 
+/* MATHANIMATION_PRESETS_CSS_V1 */
+.sequence-preset-panel{padding:10px;background:#11181c;border:1px solid #303d45;border-radius:7px;margin:9px 0 12px}
+.sequence-preset-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.sequence-preset-row .field{margin:0;min-width:0}
+.sequence-preset-row select{width:100%;min-width:0}
+.sequence-preset-row button{white-space:nowrap;height:33px}
+.sequence-preset-help{font-size:10px;color:#91a1aa;line-height:1.45;margin-top:8px;min-height:28px}
+@media(max-width:420px){.sequence-preset-row{grid-template-columns:1fr}.sequence-preset-row button{width:100%}}
+
+
 /* MathAnimation 3D camera timeline patch */
 .camera-track-row .track-label .track-dot{background:#82b5d5}
 .key-marker.camera-key-marker{background:#557e99;border-color:#b7d7e8}
@@ -195,6 +205,16 @@
         </div>
         <div class="field"><label>Пауза между действиями, сек.</label><input id="seqGap" type="number" min="0" max="30" step="0.1" value="0.2"></div>
         <div class="field-help" id="seqModeHelp">Действия выполняются одно за другим в заданном порядке.</div>
+        <hr class="inspector-sep">
+<!-- MATHANIMATION_PRESETS_UI_V1 -->
+        <div class="sequence-preset-panel">
+          <div class="section-title">Готовые пресеты</div>
+          <div class="sequence-preset-row">
+            <div class="field"><label for="seqPresetSelect">Шаблон анимации</label><select id="seqPresetSelect"></select></div>
+            <button class="btn primary" id="seqApplyPreset" type="button">＋ Вставить</button>
+          </div>
+          <div class="sequence-preset-help" id="seqPresetHelp">Выбери объект и готовую анимацию.</div>
+        </div>
         <hr class="inspector-sep">
         <div class="section-title">Добавить действие</div>
         <div class="field"><label>Объект</label><select id="seqTarget"></select></div>
@@ -379,6 +399,7 @@ t от 0 до 12.566</code></pre>
           <li><b>Одновременно:</b> действия запускаются от общего времени начала с индивидуальными смещениями.</li>
         </ul>
         <p>Доступны действия: перемещение, появление, исчезновение, масштабирование, поворот, изменение цвета и импульсное выделение. У каждого действия есть длительность и плавность.</p>
+        <p>В блоке «Готовые пресеты» можно вставить типовые эффекты одним нажатием: появление и выезд с любой стороны, увеличение, исчезновение, импульс, поворот, подпрыгивание и встряхивание. Для 3D-объектов доступны отдельные пресеты масштабирования, вращения и наклона. Пресеты добавляются в текущую композицию и остаются редактируемыми в списке действий.</p>
       </section>
       <section id="help-expressions">
         <h3>Математические выражения</h3>
@@ -1098,28 +1119,51 @@ t от 0 до 12.566</code></pre>
     return result;
   }
   function sequenceSchedule(seq){
-    let cursor=Number(seq.start)||0;
+    let cursor=Number(seq.start)||0;const base=Number(seq.start)||0,gap=Number(seq.gap)||0;
     return (seq.actions||[]).map((action,index)=>{
-      const start=seq.mode==='parallel'?(Number(seq.start)||0)+(Number(action.offset)||0):cursor;
-      if(seq.mode!=='parallel')cursor+=Math.max(.05,Number(action.duration)||1)+(Number(seq.gap)||0);
-      return {seq,action,index,start,end:start+Math.max(.05,Number(action.duration)||1)};
+      const duration=Math.max(.05,Number(action.duration)||1);
+      const hasOffset=seq.mode==='parallel'||action.parallel===true;
+      const start=hasOffset?base+(Number(action.offset)||0):cursor;
+      if(seq.mode!=='parallel')cursor=Math.max(cursor,start+duration+gap);
+      return {seq,action,index,start,end:start+duration};
     });
   }
   function sequenceEased(q,easing){q=clamp(q,0,1);return easing==='linear'?q:q*q*(3-2*q);}
+  function sequenceActionStateKeys(type){
+    if(type==='move')return ['x','y'];if(type==='fadeIn'||type==='fadeOut')return ['opacity'];
+    if(type==='scale'||type==='pulse')return ['w','h','size'];if(type==='rotate')return ['rotation'];if(type==='color')return ['color'];
+    if(type==='move3d')return ['positionX','positionY','positionZ'];if(type==='scale3d')return ['scaleX','scaleY','scaleZ'];if(type==='rotate3d')return ['rotationX','rotationY','rotationZ'];
+    return [];
+  }
   function sequenceStateForObject(o,t,sequences=project.animationSequences||[],includeAll=true){
     const state=objectAtTimeBase(o,t),scheduled=[];
     for(const seq of sequences||[])for(const item of sequenceSchedule(seq))if(item.action.targetId===o.id)scheduled.push(item);
     scheduled.sort((a,b)=>a.start-b.start||a.index-b.index);
     for(const item of scheduled){
-      const {action,start,end}=item;if(t<start){if(action.type==='fadeIn'){const hasEarlier=scheduled.some(other=>other!==item&&other.start<start&&other.end<=start);if(!hasEarlier)state.opacity=0;}continue;}
+      const {action,start,end}=item;if(t<start)continue;
       const raw=clamp((t-start)/Math.max(.001,end-start),0,1),q=sequenceEased(raw,action.easing);
       const lerp=(key)=>Number(action.from?.[key]??state[key]??0)+(Number(action.to?.[key]??state[key]??0)-Number(action.from?.[key]??state[key]??0))*q;
       if(action.type==='move'){state.x=lerp('x');state.y=lerp('y');}
-      else if(action.type==='fadeIn'||action.type==='fadeOut'){state.opacity=lerp('opacity');}
+      else if(action.type==='fadeIn'){state.opacity=q;}
+      else if(action.type==='fadeOut'){state.opacity=lerp('opacity');}
       else if(action.type==='scale'){state.w=lerp('w');state.h=lerp('h');if(action.from?.size!==undefined&&action.to?.size!==undefined)state.size=lerp('size');}
       else if(action.type==='rotate'){state.rotation=lerp('rotation');}
       else if(action.type==='color'){state.color=mixHexColors(action.from?.color||state.color,action.to?.color||state.color,q);}
       else if(action.type==='pulse'){const pulse=1+.22*Math.sin(Math.PI*q);state.w=Number(action.from?.w??state.w)*pulse;state.h=Number(action.from?.h??state.h)*pulse;if(action.from?.size!==undefined)state.size=Number(action.from.size)*pulse;}
+      else if(action.type==='move3d'){state.positionX=lerp('positionX');state.positionY=lerp('positionY');state.positionZ=lerp('positionZ');}
+      else if(action.type==='scale3d'){state.scaleX=lerp('scaleX');state.scaleY=lerp('scaleY');state.scaleZ=lerp('scaleZ');}
+      else if(action.type==='rotate3d'){state.rotationX=lerp('rotationX');state.rotationY=lerp('rotationY');state.rotationZ=lerp('rotationZ');}
+    }
+    // Hold the first upcoming action's "from" state before its start. This is
+    // essential for slide/scale entrances and also fixes fade-in's initial frame.
+    const future=scheduled.filter(item=>t<item.start);
+    if(future.length){
+      const nextStart=Math.min(...future.map(item=>item.start));
+      const activeKeys=new Set(scheduled.filter(item=>item.start<=t&&item.end>t).flatMap(item=>sequenceActionStateKeys(item.action.type)));
+      for(const item of future.filter(item=>Math.abs(item.start-nextStart)<1e-8)){
+        const keys=sequenceActionStateKeys(item.action.type),from=item.action.from||{};
+        for(const key of keys)if(!activeKeys.has(key)&&Object.prototype.hasOwnProperty.call(from,key))state[key]=item.action.type==='fadeIn'&&key==='opacity'?0:from[key];
+      }
     }
     return state;
   }
@@ -3101,18 +3145,146 @@ t от 0 до 12.566</code></pre>
     inspector.querySelectorAll('[data-prop="background"]').forEach(el=>el.addEventListener('input',()=>{takeEditSnapshot(el);project.meta.background=el.value;renderStage();scheduleSave()}));
   }
   let sequenceDraft=null,sequenceEditingId=null;
-  const sequenceTypeNames={move:'Перемещение',fadeIn:'Появление',fadeOut:'Исчезновение',scale:'Масштабирование',rotate:'Вращение',color:'Изменение цвета',pulse:'Импульсное выделение'};
+  const sequenceTypeNames={move:'Перемещение',fadeIn:'Появление',fadeOut:'Исчезновение',scale:'Масштабирование',rotate:'Вращение',color:'Изменение цвета',pulse:'Импульсное выделение',move3d:'Перемещение 3D',scale3d:'Масштабирование 3D',rotate3d:'Вращение 3D'};
   function sequenceTargetOptions(){return project.elements.map(o=>`<option value="${o.id}" ${o.id===selectedId?'selected':''}>${esc(o.name||typeLabel(o))} · ${esc(typeLabel(o))}</option>`).join('');}
+  // MATHANIMATION_PRESETS_JS_V1
+  const SEQUENCE_PRESETS_2D=[
+    {id:'fadeIn',label:'Плавное появление',desc:'Плавно проявляет объект на месте.'},
+    {id:'fadeOut',label:'Плавное исчезновение',desc:'Плавно скрывает объект.'},
+    {id:'slideLeft',label:'Въезд слева',desc:'Объект появляется левее исходной позиции и плавно въезжает на место.'},
+    {id:'slideRight',label:'Въезд справа',desc:'Объект появляется правее исходной позиции и плавно въезжает на место.'},
+    {id:'slideUp',label:'Въезд сверху',desc:'Объект появляется выше исходной позиции и опускается на место.'},
+    {id:'slideDown',label:'Въезд снизу',desc:'Объект появляется ниже исходной позиции и поднимается на место.'},
+    {id:'popIn',label:'Увеличение и появление',desc:'Объект вырастает от 72% до исходного размера одновременно с появлением.'},
+    {id:'shrinkOut',label:'Уменьшение и исчезновение',desc:'Объект уменьшается до 72% и одновременно исчезает.'},
+    {id:'pulse',label:'Импульсное выделение',desc:'Короткий мягкий импульс размера без изменения конечного положения.'},
+    {id:'spin',label:'Поворот на 360°',desc:'Один полный оборот объекта вокруг центра.'},
+    {id:'bounce',label:'Подпрыгивание',desc:'Короткое движение вверх и возвращение в исходное положение.'},
+    {id:'shake',label:'Встряхивание',desc:'Несколько быстрых небольших смещений по горизонтали.'},
+    {id:'highlight',label:'Вспышка цветом',desc:'Временно подсвечивает объект и возвращает исходный цвет.'},
+    {id:'slideOut',label:'Выезд вниз и исчезновение',desc:'Объект уходит вниз и одновременно становится прозрачным.'}
+  ];
+  const SEQUENCE_PRESETS_3D=[
+    {id:'fadeIn',label:'Плавное появление',desc:'Плавно проявляет 3D-объект.'},
+    {id:'fadeOut',label:'Плавное исчезновение',desc:'Плавно скрывает 3D-объект.'},
+    {id:'popIn3d',label:'Масштабирование и появление',desc:'3D-объект увеличивается от 72% по всем осям и проявляется.'},
+    {id:'shrinkOut3d',label:'Уменьшение и исчезновение',desc:'3D-объект сжимается по всем осям и исчезает.'},
+    {id:'spin3d',label:'Вращение вокруг оси Y',desc:'Один полный оборот 3D-объекта вокруг вертикальной оси Y.'},
+    {id:'tilt3d',label:'Наклон и возврат',desc:'Мягкий наклон вокруг оси X с возвратом в исходное положение.'}
+  ];
+  function sequencePresetCatalog(target){return is3DObject(target)?SEQUENCE_PRESETS_3D:SEQUENCE_PRESETS_2D;}
+  function updateSequencePresetHelp(){
+    const select=$('seqPresetSelect'),help=$('seqPresetHelp');if(!select||!help)return;
+    const target=project.elements.find(o=>o.id===$('seqTarget').value),preset=sequencePresetCatalog(target).find(p=>p.id===select.value);
+    help.textContent=preset?preset.desc:'Выбери объект и готовую анимацию.';
+  }
+  function renderSequencePresetOptions(){
+    const select=$('seqPresetSelect');if(!select)return;
+    const target=project.elements.find(o=>o.id===$('seqTarget').value),catalog=sequencePresetCatalog(target),previous=select.value;
+    select.innerHTML=catalog.map(p=>`<option value="${p.id}">${p.label}</option>`).join('');
+    select.value=catalog.some(p=>p.id===previous)?previous:(catalog[0]?.id||'');updateSequencePresetHelp();
+  }
+  function sequenceNextSequentialStart(seq){
+    const base=Number(seq?.start)||0,gap=Number(seq?.gap)||0,items=sequenceSchedule(seq||{start:0,actions:[]});
+    return items.reduce((next,item)=>Math.max(next,item.end+gap),base);
+  }
+  function sequencePresetSteps(presetId,o){
+    const is3d=is3DObject(o);
+    const step=(type,duration,at,configure=null)=>({type,duration,at,configure,easing:'smooth'});
+    if(presetId==='fadeIn')return [step('fadeIn',.8,0,(s,from,to)=>{from.opacity=0;to.opacity=1;})];
+    if(presetId==='fadeOut')return [step('fadeOut',.8,0,(s,from,to)=>{to.opacity=0;})];
+    if(is3d){
+      if(presetId==='popIn3d')return [
+        step('scale3d',.85,0,(s,from,to)=>{from.scaleX=(Number(s.scaleX)||1)*.72;from.scaleY=(Number(s.scaleY)||1)*.72;from.scaleZ=(Number(s.scaleZ)||1)*.72;}),
+        step('fadeIn',.75,0,(s,from,to)=>{from.opacity=0;to.opacity=1;})
+      ];
+      if(presetId==='shrinkOut3d')return [
+        step('scale3d',.8,0,(s,from,to)=>{to.scaleX=(Number(s.scaleX)||1)*.72;to.scaleY=(Number(s.scaleY)||1)*.72;to.scaleZ=(Number(s.scaleZ)||1)*.72;}),
+        step('fadeOut',.8,0,(s,from,to)=>{to.opacity=0;})
+      ];
+      if(presetId==='spin3d')return [step('rotate3d',1.5,0,(s,from,to)=>{to.rotationY=(Number(s.rotationY)||0)+360;})];
+      if(presetId==='tilt3d'){
+        const initial={rotationX:0};
+        return [
+          step('rotate3d',.4,0,(s,from,to)=>{initial.rotationX=Number(s.rotationX)||0;to.rotationX=initial.rotationX+28;}),
+          step('rotate3d',.45,.4,(s,from,to)=>{to.rotationX=initial.rotationX;})
+        ];
+      }
+      return [];
+    }
+    if(presetId==='slideLeft'||presetId==='slideRight'||presetId==='slideUp'||presetId==='slideDown'){
+      return [
+        step('move',.9,0,(s,from,to)=>{
+          const x=Number(s.x)||0,y=Number(s.y)||0,delta=250;
+          from.x=x+(presetId==='slideLeft'?-delta:presetId==='slideRight'?delta:0);
+          from.y=y+(presetId==='slideUp'?-170:presetId==='slideDown'?170:0);
+          to.x=x;to.y=y;
+        }),
+        step('fadeIn',.75,0,(s,from,to)=>{from.opacity=0;to.opacity=1;})
+      ];
+    }
+    if(presetId==='popIn')return [
+      step('scale',.8,0,(s,from,to)=>{from.w=(Number(s.w)||100)*.72;from.h=(Number(s.h)||100)*.72;if(from.size!==undefined)from.size*=.72;}),
+      step('fadeIn',.75,0,(s,from,to)=>{from.opacity=0;to.opacity=1;})
+    ];
+    if(presetId==='shrinkOut')return [
+      step('scale',.8,0,(s,from,to)=>{to.w=(Number(s.w)||100)*.72;to.h=(Number(s.h)||100)*.72;if(to.size!==undefined)to.size*=.72;}),
+      step('fadeOut',.8,0,(s,from,to)=>{to.opacity=0;})
+    ];
+    if(presetId==='pulse')return [step('pulse',.9,0)];
+    if(presetId==='spin')return [step('rotate',1.25,0,(s,from,to)=>{to.rotation=(Number(s.rotation)||0)+360;})];
+    if(presetId==='bounce')return [
+      step('move',.32,0,(s,from,to)=>{to.y=(Number(s.y)||0)-48;}),
+      step('move',.38,.32,(s,from,to)=>{to.y=(Number(s.y)||0)+48;})
+    ];
+    if(presetId==='shake'){
+      const offsets=[-15,28,-24,18,-7];
+      return offsets.map((delta,i)=>step('move',.09,i*.09,(s,from,to)=>{to.x=(Number(s.x)||0)+delta;}));
+    }
+    if(presetId==='highlight'){
+      let original='#ffffff';
+      return [
+        step('color',.26,0,(s,from,to)=>{original=s.color||o.color||'#ffffff';to.color='#e4b77f';}),
+        step('color',.38,.26,(s,from,to)=>{to.color=original;})
+      ];
+    }
+    if(presetId==='slideOut')return [
+      step('move',.85,0,(s,from,to)=>{to.y=(Number(s.y)||0)+170;}),
+      step('fadeOut',.85,0,(s,from,to)=>{to.opacity=0;})
+    ];
+    return [];
+  }
+  function addSequencePresetFromUI(){
+    if(!sequenceDraft)return;
+    sequenceDraft.mode=$('seqMode').value;sequenceDraft.start=clamp(Number($('seqStart').value)||0,0,300);sequenceDraft.gap=clamp(Number($('seqGap').value)||0,0,30);
+    const target=project.elements.find(o=>o.id===$('seqTarget').value);if(!target){notify('Сначала добавь объект на сцену');return;}
+    const presetId=$('seqPresetSelect').value,steps=sequencePresetSteps(presetId,target);if(!steps.length){notify('Этот пресет недоступен для выбранного объекта');return;}
+    const baseOffset=sequenceDraft.mode==='parallel'
+      ?clamp(Number($('seqActionOffset').value)||0,0,300)
+      :Math.max(0,sequenceNextSequentialStart(sequenceDraft)-(Number(sequenceDraft.start)||0));
+    let totalEnd=0;
+    for(const spec of steps){
+      const relative=Number(spec.at)||0,offset=baseOffset+relative,start=(Number(sequenceDraft.start)||0)+offset;
+      const draftSnapshot={...sequenceDraft,actions:[...(sequenceDraft.actions||[])]};
+      const state=sequenceStateForObject(target,start,[...(project.animationSequences||[]),draftSnapshot]);
+      let from=actionFromState(state,spec.type),to={...from};
+      if(typeof spec.configure==='function')spec.configure(state,from,to);
+      sequenceDraft.actions.push({id:uid(),targetId:target.id,type:spec.type,duration:spec.duration,offset,easing:spec.easing||'smooth',from,to,parallel:true});
+      totalEnd=Math.max(totalEnd,relative+spec.duration);
+    }
+    $('seqActionOffset').value=sequenceDraft.mode==='parallel'?String(Math.round((baseOffset+totalEnd)*100)/100):String(Math.round((sequenceNextSequentialStart(sequenceDraft)-sequenceDraft.start)*100)/100);
+    renderSequenceActionList();notify(`Пресет «${sequencePresetCatalog(target).find(p=>p.id===presetId)?.label||presetId}» добавлен`);
+  }
   function openSequenceEditor(id=null){
     sequenceEditingId=id;const found=(project.animationSequences||[]).find(s=>s.id===id);
     sequenceDraft=found?structuredClone(found):{id:uid(),name:'Новая композиция',mode:'sequence',start:currentTime,gap:.2,actions:[]};
     $('seqName').value=sequenceDraft.name;$('seqMode').value=sequenceDraft.mode;$('seqStart').value=sequenceDraft.start;$('seqGap').value=sequenceDraft.gap;
     $('seqDelete').disabled=!found;$('sequenceModal').style.display='flex';
-    const target=$('seqTarget');target.innerHTML=sequenceTargetOptions();if(!target.options.length)target.innerHTML='<option value="">Сначала добавь объект на сцену</option>';
+    const target=$('seqTarget');target.innerHTML=sequenceTargetOptions();if(!target.options.length)target.innerHTML='<option value="">Сначала добавь объект на сцену</option>';renderSequencePresetOptions();
     $('seqActionType').value='move';$('seqActionDuration').value='1';$('seqActionEasing').value='smooth';$('seqActionOffset').value='0';renderSequenceActionFields();renderSequenceActionList();syncSequenceModeUI();
   }
   function closeSequenceEditor(){ $('sequenceModal').style.display='none';sequenceDraft=null;sequenceEditingId=null; }
-  function syncSequenceModeUI(){const mode=$('seqMode').value;$('seqOffsetWrap').classList.toggle('hidden',mode!=='parallel');$('seqModeHelp').textContent=mode==='parallel'?'Все действия запускаются от начала композиции. Для каждого можно задать своё смещение.':'Действия выполняются одно за другим в заданном порядке. Их можно переставлять стрелками.';}
+  function syncSequenceModeUI(){const mode=$('seqMode').value;$('seqOffsetWrap').classList.toggle('hidden',mode!=='parallel');$('seqModeHelp').textContent=mode==='parallel'?'Действия запускаются от общего начала композиции. Для каждого можно задать смещение.':'Обычные действия идут по порядку; связанные эффекты внутри пресетов могут запускаться одновременно. Порядок можно менять стрелками.';}
   function renderSequenceActionFields(){
     const type=$('seqActionType').value;let html='';
     if(type==='move')html=`<div class="sequence-param-grid"><div class="field"><label>Конечная X</label><input id="seqToX" type="number" step="1" value="${Math.round((selected()?.x||960)+300)}"></div><div class="field"><label>Конечная Y</label><input id="seqToY" type="number" step="1" value="${Math.round(selected()?.y||540)}"></div></div>`;
@@ -3124,12 +3296,14 @@ t от 0 до 12.566</code></pre>
     $('seqActionParams').innerHTML=html;
   }
   function actionFromState(o,state){
-    if(['move'].includes(state))return {x:Number(o.x)||0,y:Number(o.y)||0};
-    if(state==='scale')return {w:Number(o.w)||100,h:Number(o.h)||100,size:o.size===undefined?undefined:Number(o.size)};
+    if(state==='move')return {x:Number(o.x)||0,y:Number(o.y)||0};
+    if(state==='scale'||state==='pulse')return {w:Number(o.w)||100,h:Number(o.h)||100,size:o.size===undefined?undefined:Number(o.size)};
     if(state==='rotate')return {rotation:Number(o.rotation)||0};
     if(state==='color')return {color:o.color||'#ffffff'};
     if(state==='fadeIn'||state==='fadeOut')return {opacity:Number(o.opacity??1)};
-    if(state==='pulse')return {w:Number(o.w)||100,h:Number(o.h)||100,size:o.size===undefined?undefined:Number(o.size)};
+    if(state==='move3d')return {positionX:Number(o.positionX)||0,positionY:Number(o.positionY)||0,positionZ:Number(o.positionZ)||0};
+    if(state==='scale3d')return {scaleX:Number(o.scaleX)||1,scaleY:Number(o.scaleY)||1,scaleZ:Number(o.scaleZ)||1};
+    if(state==='rotate3d')return {rotationX:Number(o.rotationX)||0,rotationY:Number(o.rotationY)||0,rotationZ:Number(o.rotationZ)||0};
     return {};
   }
   function renderSequenceActionList(){
@@ -3139,21 +3313,22 @@ t от 0 до 12.566</code></pre>
     list.querySelectorAll('[data-seq-up]').forEach(b=>b.addEventListener('click',()=>{const i=Number(b.dataset.seqUp);[actions[i-1],actions[i]]=[actions[i],actions[i-1]];renderSequenceActionList();}));
     list.querySelectorAll('[data-seq-down]').forEach(b=>b.addEventListener('click',()=>{const i=Number(b.dataset.seqDown);[actions[i+1],actions[i]]=[actions[i],actions[i+1]];renderSequenceActionList();}));
     list.querySelectorAll('[data-seq-delete]').forEach(b=>b.addEventListener('click',()=>{actions.splice(Number(b.dataset.seqDelete),1);renderSequenceActionList();}));
-    const end=sequenceDuration(sequenceDraft);$('seqSummary').textContent=actions.length?`${actions.length} действий · ${sequenceDraft.mode==='parallel'?'параллельное выполнение':'последовательное выполнение'} · общая длительность ${(end-sequenceDraft.start).toFixed(2)} сек.`:'Композиция ещё не содержит действий.';
+    const end=sequenceDuration(sequenceDraft),executionLabel=sequenceDraft.mode==='parallel'?'параллельное выполнение':actions.some(a=>a.parallel===true)?'последовательно + параллельные эффекты':'последовательное выполнение';$('seqSummary').textContent=actions.length?`${actions.length} действий · ${executionLabel} · общая длительность ${(end-sequenceDraft.start).toFixed(2)} сек.`:'Композиция ещё не содержит действий.';
     $('seqSave').disabled=!actions.length;
   }
   function addSequenceActionFromUI(){
     if(!sequenceDraft)return;sequenceDraft.mode=$('seqMode').value;sequenceDraft.start=clamp(Number($('seqStart').value)||0,0,300);sequenceDraft.gap=clamp(Number($('seqGap').value)||0,0,30);const targetId=$('seqTarget').value,o=project.elements.find(item=>item.id===targetId);if(!o){notify('Сначала добавь объект на сцену');return;}
     const type=$('seqActionType').value,duration=clamp(Number($('seqActionDuration').value)||1,.05,60),offset=clamp(Number($('seqActionOffset').value)||0,0,300),easing=$('seqActionEasing').value;
-    const index=sequenceDraft.actions.length,scheduledStart=sequenceDraft.mode==='parallel'?sequenceDraft.start+offset:sequenceDraft.start+sequenceDraft.actions.reduce((sum,a)=>sum+a.duration+sequenceDraft.gap,0);
-    const draftWithPrevious={...sequenceDraft,actions:[...sequenceDraft.actions]};const current=sequenceStateForObject(o,scheduledStart,[...(project.animationSequences||[]),draftWithPrevious]),from=actionFromState(current,type);let to={};
+    const scheduledStart=sequenceDraft.mode==='parallel'?sequenceDraft.start+offset:sequenceNextSequentialStart(sequenceDraft);
+    const draftWithPrevious={...sequenceDraft,actions:[...sequenceDraft.actions]};const current=sequenceStateForObject(o,scheduledStart,[...(project.animationSequences||[]),draftWithPrevious]);let from=actionFromState(current,type),to={...from};
     if(type==='move'){to={x:clamp(Number($('seqToX').value)||0,-4000,4000),y:clamp(Number($('seqToY').value)||0,-4000,4000)};}
     else if(type==='scale'){const factor=clamp(Number($('seqScaleFactor').value)||1.5,.05,10);to={w:from.w*factor,h:from.h*factor};if(from.size!==undefined)to.size=from.size*factor;}
     else if(type==='rotate')to={rotation:clamp(Number($('seqToRotation').value)||0,-3600,3600)};
     else if(type==='color')to={color:$('seqToColor').value||'#e4b77f'};
-    else if(type==='fadeIn')to={opacity:1};else if(type==='fadeOut')to={opacity:0};else if(type==='pulse')to={...from};
+    else if(type==='fadeIn'){from={opacity:0};to={opacity:1};}
+    else if(type==='fadeOut')to={opacity:0};else if(type==='pulse')to={...from};
     sequenceDraft.actions.push({id:uid(),targetId,type,duration,offset,easing,from,to});
-    $('seqActionOffset').value=sequenceDraft.mode==='parallel'?'0':String(offset+duration);renderSequenceActionList();
+    $('seqActionOffset').value=sequenceDraft.mode==='parallel'?'0':String(Math.round((sequenceNextSequentialStart(sequenceDraft)-sequenceDraft.start)*100)/100);renderSequenceActionList();
   }
   function saveSequenceDraft(){
     if(!sequenceDraft||!sequenceDraft.actions.length)return;
@@ -3191,7 +3366,7 @@ t от 0 до 12.566</code></pre>
     });
     (project.animationSequences||[]).forEach(seq=>{
       const scheduled=sequenceSchedule(seq);const label=`✦ ${seq.name||'Композиция'} · ${seq.mode==='parallel'?'вместе':'по очереди'}`;
-      const clips=scheduled.map(({action,start,end,index})=>{const target=project.elements.find(o=>o.id===action.targetId),klass=action.type==='rotate'?'rotate':action.type==='color'?'color':action.type==='fadeIn'||action.type==='fadeOut'?'fade':action.type==='scale'?'scale':'';return `<button class="sequence-clip ${klass}" data-sequence-clip="${seq.id}" title="${esc(target?.name||'Объект')} · ${esc(action.type)} · ${fmt(start)}–${fmt(end)}" style="left:${start*PX_PER_SEC}px;width:${Math.max(20,(end-start)*PX_PER_SEC)}px">${esc(target?.name||'Объект')} · ${esc(({move:'движение',fadeIn:'появление',fadeOut:'исчезновение',scale:'масштаб',rotate:'поворот',color:'цвет',pulse:'импульс'})[action.type]||action.type)}</button>`;}).join('');
+      const clips=scheduled.map(({action,start,end,index})=>{const target=project.elements.find(o=>o.id===action.targetId),klass=action.type==='rotate'||action.type==='rotate3d'?'rotate':action.type==='color'?'color':action.type==='fadeIn'||action.type==='fadeOut'?'fade':action.type==='scale'||action.type==='scale3d'?'scale':'';return `<button class="sequence-clip ${klass}" data-sequence-clip="${seq.id}" title="${esc(target?.name||'Объект')} · ${esc(sequenceTypeNames[action.type]||action.type)} · ${fmt(start)}–${fmt(end)}" style="left:${start*PX_PER_SEC}px;width:${Math.max(20,(end-start)*PX_PER_SEC)}px">${esc(target?.name||'Объект')} · ${esc(({move:'движение',fadeIn:'появление',fadeOut:'исчезновение',scale:'масштаб',rotate:'поворот',color:'цвет',pulse:'импульс',move3d:'3D-сдвиг',scale3d:'3D-масштаб',rotate3d:'3D-поворот'})[action.type]||action.type)}</button>`;}).join('');
       html+=`<div class="sequence-track-row"><div class="track-label"><span class="track-dot"></span><span>${esc(label.slice(0,24))}</span></div><div class="track-lane" style="width:${contentW}px;flex:none" data-sequence-lane="${seq.id}">${clips}</div></div>`;
     });
     html+=`<div class="playhead" id="playhead" style="left:${144+currentTime*PX_PER_SEC}px"></div>`;
@@ -3334,6 +3509,9 @@ t от 0 до 12.566</code></pre>
   $('sequenceEditorBtn').addEventListener('click',()=>openSequenceEditor());
   $('seqMode').addEventListener('change',()=>{if(sequenceDraft)sequenceDraft.mode=$('seqMode').value;syncSequenceModeUI();renderSequenceActionList();});
   $('seqActionType').addEventListener('change',renderSequenceActionFields);
+  $('seqTarget').addEventListener('change',renderSequencePresetOptions);
+  $('seqPresetSelect').addEventListener('change',updateSequencePresetHelp);
+  $('seqApplyPreset').addEventListener('click',addSequencePresetFromUI);
   $('seqAddAction').addEventListener('click',addSequenceActionFromUI);
   $('seqSave').addEventListener('click',saveSequenceDraft);
   $('seqDelete').addEventListener('click',deleteSequenceDraft);
