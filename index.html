@@ -63,6 +63,16 @@
 .help-footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:10px;color:#7f9099}
 @media(max-width:700px){.help-modal{width:calc(100vw - 14px);height:calc(100vh - 14px);max-height:none}.help-layout{grid-template-columns:1fr}.help-nav{display:none}.help-content{padding:15px}.help-grid{grid-template-columns:1fr}.help-header{padding:12px 14px}}
 /* MATHANIMATION HELP DOCS END */
+/* MA_UPDATE_V2_CSS_START */
+.ma-exp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ma-exp-info{font-size:11px;color:#9fb0b9;line-height:1.55;margin:10px 0 2px}
+.ma-exp-info b{color:#d7e3e9}
+.ma-exp-progress{display:none}
+.ma-exp-running .ma-exp-setup{display:none}
+.ma-exp-running .ma-exp-progress{display:block}
+#maGizmoV2 polyline[data-axis]{cursor:grab}
+#maGizmoV2 polyline[data-axis]:active{cursor:grabbing}
+/* MA_UPDATE_V2_CSS_END */
 </style>
 </head>
 <body>
@@ -3854,7 +3864,515 @@ t от 0 до 12.566</code></pre>
   // Restore MathAnimation autosave. Migrate the previous Motion Studio key once, without losing projects.
   try{const currentSaved=localStorage.getItem('mathanimation-project'),legacySaved=localStorage.getItem('motion-studio-mvp'),saved=currentSaved||legacySaved;if(saved){restoredFromAutosave=true;const parsed=normalizeProject(JSON.parse(saved));project=parsed;selectedId=null;selectedGroupId=null;selectedIds=[];pointPlacementMode=false;$('projectName').value=project.meta.name||'Проект';if(!currentSaved&&legacySaved)localStorage.setItem('mathanimation-project',legacySaved);}}catch(_){/* use starter */}
   applyStageView();setStageToolMode('select',true);renderAll();setTime(restoredFromAutosave?0:1.3);updateHistoryButtons();syncCanvasTools();
+;
+// MA_UPDATE_V2_BRIDGE_START
+try{
+window.__MA__={
+ get project(){return typeof project!=='undefined'?project:null;},
+ get currentTime(){return typeof currentTime!=='undefined'?currentTime:0;},
+ set currentTime(v){if(typeof currentTime!=='undefined'){currentTime=v;}},
+ hasTime:typeof currentTime!=='undefined',
+ get playing(){return (typeof playing!=='undefined'&&!!playing)||(typeof isPlaying!=='undefined'&&!!isPlaying);},
+ renderAll:typeof renderAll!=='undefined'?renderAll:null,
+ pushHistory:typeof pushHistory!=='undefined'?pushHistory:null,
+ undoAction:typeof undoAction!=='undefined'?undoAction:null,
+ upsertKeyframe:typeof upsertKeyframe!=='undefined'?upsertKeyframe:null,
+ objectAtTime:typeof objectAtTime!=='undefined'?objectAtTime:null,
+ project3DPoint:typeof project3DPoint!=='undefined'?project3DPoint:null,
+ transform3DPoint:typeof transform3DPoint!=='undefined'?transform3DPoint:null,
+ selected:typeof selected!=='undefined'?selected:null,
+ selectedGroup:typeof selectedGroup!=='undefined'?selectedGroup:null,
+ notify:typeof notify!=='undefined'?notify:null,
+ KEYFRAME_PROPS:typeof KEYFRAME_PROPS!=='undefined'?KEYFRAME_PROPS:null,
+ autosave:typeof scheduleAutosave!=='undefined'?scheduleAutosave:
+          (typeof autosave!=='undefined'?autosave:
+          (typeof saveLocal!=='undefined'?saveLocal:
+          (typeof persistProject!=='undefined'?persistProject:null)))
+};
+}catch(e){console.warn('MA bridge:',e);}
+// MA_UPDATE_V2_BRIDGE_END
 })();
+</script>
+<script>
+/* MA_UPDATE_V2_MODULE_START */
+(function(){
+'use strict';
+if(window.__maUpdateV2)return;window.__maUpdateV2=true;
+var MA=window.__MA__||{};
+function $(s,r){return (r||document).querySelector(s);}
+function clampN(v,a,b){return Math.min(b,Math.max(a,v));}
+var DEG=Math.PI/180;
+function vsub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function vadd(a,b){return [a[0]+b[0],a[1]+b[1],a[2]+b[2]];}
+function vmul(a,k){return [a[0]*k,a[1]*k,a[2]*k];}
+function vdot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function vcross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function vnorm(a){var n=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/n,a[1]/n,a[2]/n];}
+function planeBasis(n){n=vnorm(n);var h=Math.abs(n[2])<.88?[0,0,1]:[0,1,0];var u=vnorm(vcross(n,h));var v=vnorm(vcross(n,u));return {u:u,v:v};}
+function wrapPi(x){var t=2*Math.PI;return ((x+Math.PI)%t+t)%t-Math.PI;}
+function toast(m){try{if(MA.notify)MA.notify(m);}catch(e){}}
+function autosave(){try{if(MA.autosave)MA.autosave();}catch(e){}}
+function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+
+/* ======================= ЭКСПОРТ: ПРЕСЕТЫ ======================= */
+var PRESETS=[
+ {key:'1080',label:'Full HD · 1920 × 1080',w:1920,h:1080},
+ {key:'1440',label:'QHD · 2560 × 1440',w:2560,h:1440},
+ {key:'2160',label:'4K UHD · 3840 × 2160',w:3840,h:2160}
+];
+/* Мбит/с: [resolution][fps][quality: 0=Экономичный,1=Стандартный,2=Высокий] */
+var BITRATE={
+ '1080':{30:[8,14,24],60:[12,20,34]},
+ '1440':{30:[14,24,40],60:[20,34,56]},
+ '2160':{30:[32,52,80],60:[46,74,110]}
+};
+function pickMime(){
+ if(!window.MediaRecorder)return '';
+ var list=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+ for(var i=0;i<list.length;i++){try{if(MediaRecorder.isTypeSupported(list[i]))return list[i];}catch(e){}}
+ return '';
+}
+function getScrub(){return $('#scrub')||$('input.scrub')||$('.timeline-head input[type="range"]');}
+function getDuration(){
+ var s=getScrub();
+ if(s){var m=parseFloat(s.max);if(Number.isFinite(m)&&m>0)return m;}
+ var tr=$('#timeReadout');
+ if(tr&&tr.textContent.indexOf('/')>=0){
+  var part=tr.textContent.split('/')[1].trim().split(':'),sec=0;
+  for(var i=0;i<part.length;i++)sec=sec*60+(parseFloat(part[i])||0);
+  if(sec>0)return sec;
+ }
+ var pr=MA.project;
+ if(pr){
+  if(Number(pr.duration)>0)return Number(pr.duration);
+  if(Array.isArray(pr.elements)){var mx=0;pr.elements.forEach(function(o){mx=Math.max(mx,(Number(o.start)||0)+(Number(o.duration)||0));});if(mx>0)return mx;}
+ }
+ return 12;
+}
+/* Управление временем сцены: через штатный scrub (input-событие запускает
+   родной конвейер приложения), либо через мост currentTime+renderAll. */
+function makeTimeDriver(){
+ var scrub=getScrub();
+ if(scrub){
+  var oldStep=scrub.step;
+  scrub.step='any';
+  return {
+   set:function(t){scrub.value=String(t);scrub.dispatchEvent(new Event('input',{bubbles:true}));},
+   get:function(){return parseFloat(scrub.value)||0;},
+   restore:function(){scrub.step=oldStep;}
+  };
+ }
+ if(MA.hasTime&&MA.renderAll){
+  return {set:function(t){MA.currentTime=t;MA.renderAll();},get:function(){return MA.currentTime;},restore:function(){}};
+ }
+ return null;
+}
+/* Ключевой момент: растеризация SVG сразу в целевом разрешении. */
+function serializeStage(W,H){
+ var svg=$('#stageSvg');
+ var clone=svg.cloneNode(true);
+ clone.querySelectorAll('[data-ma-editor]').forEach(function(n){n.remove();});
+ clone.setAttribute('width',W);
+ clone.setAttribute('height',H);
+ clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+ var st=document.createElementNS('http://www.w3.org/2000/svg','style');
+ st.textContent="text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}";
+ clone.insertBefore(st,clone.firstChild);
+ return new XMLSerializer().serializeToString(clone);
+}
+function loadSvgImage(str){
+ return new Promise(function(res,rej){
+  var blob=new Blob([str],{type:'image/svg+xml;charset=utf-8'});
+  var url=URL.createObjectURL(blob);
+  var img=new Image();
+  img.onload=function(){URL.revokeObjectURL(url);res(img);};
+  img.onerror=function(){URL.revokeObjectURL(url);rej(new Error('Не удалось растеризовать SVG'));};
+  img.src=url;
+ });
+}
+function loadPrefs(){
+ try{var p=JSON.parse(lsGet('maExportPresetV2')||'{}');
+  return {res:clampN(p.res|0,0,2),fps:(p.fps===60?60:30),q:clampN(p.q==null?1:p.q|0,0,2)};
+ }catch(e){return {res:0,fps:30,q:1};}
+}
+function savePrefs(p){lsSet('maExportPresetV2',JSON.stringify(p));}
+
+async function runExport(cfg,ui){
+ var driver=makeTimeDriver();
+ if(!driver)throw new Error('нет доступа к шкале времени');
+ var savedTime=driver.get();
+ /* снимаем выделение штатным Esc, чтобы рамки/маркеры не попали в кадр */
+ try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}catch(e){}
+ var stop=$('#stopBtn');if(stop){try{stop.click();}catch(e){}}
+ window.__maExportActive=true;
+ var canvas=document.createElement('canvas');
+ canvas.width=cfg.w;canvas.height=cfg.h;
+ var ctx=canvas.getContext('2d');
+ var stream=canvas.captureStream(0);
+ var track=stream.getVideoTracks()[0];
+ var manual=track&&typeof track.requestFrame==='function';
+ if(!manual){stream=canvas.captureStream(cfg.fps);track=stream.getVideoTracks()[0];}
+ var mime=pickMime();
+ var opts={videoBitsPerSecond:cfg.bitrate};
+ if(mime)opts.mimeType=mime;
+ var rec=new MediaRecorder(stream,opts);
+ var chunks=[];
+ rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+ var stopped=new Promise(function(res){rec.onstop=res;});
+ var duration=getDuration();
+ var total=Math.max(1,Math.round(duration*cfg.fps));
+ var cancelled=false;
+ ui.onCancel=function(){cancelled=true;};
+ rec.start(250);
+ var t0=performance.now();
+ try{
+  for(var i=0;i<total;i++){
+   if(cancelled)break;
+   var due=t0+i*1000/cfg.fps,now=performance.now();
+   if(due>now)await new Promise(function(r){setTimeout(r,due-now);});
+   driver.set(i/cfg.fps);
+   var img=await loadSvgImage(serializeStage(cfg.w,cfg.h));
+   ctx.fillStyle='#101820';
+   ctx.fillRect(0,0,cfg.w,cfg.h);
+   ctx.drawImage(img,0,0,cfg.w,cfg.h);
+   if(manual)track.requestFrame();
+   ui.progress((i+1)/total,i+1,total);
+   await new Promise(function(r){requestAnimationFrame(r);});
+  }
+ }finally{
+  await new Promise(function(r){setTimeout(r,180);});
+  try{rec.stop();}catch(e){}
+  await stopped;
+  try{track.stop();}catch(e){}
+  window.__maExportActive=false;
+  driver.set(savedTime);
+  driver.restore();
+ }
+ if(!cancelled&&chunks.length){
+  var blob=new Blob(chunks,{type:mime||'video/webm'});
+  var nameEl=$('#projectName');
+  var name=((nameEl&&nameEl.value)||'mathanimation').replace(/[^\wа-яё\- ]+/gi,'').trim()||'mathanimation';
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=name+'_'+cfg.w+'x'+cfg.h+'_'+cfg.fps+'fps.webm';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+  toast('Видео сохранено · '+cfg.w+'×'+cfg.h+' · '+cfg.fps+' fps');
+ }else if(cancelled){toast('Экспорт отменён');}
+}
+
+var expModal=null;
+function openExportModal(){
+ if(expModal)return;
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){
+  toast('Браузер не поддерживает MediaRecorder / captureStream');return;
+ }
+ var saved=loadPrefs();
+ var wrap=document.createElement('div');
+ wrap.className='modal-backdrop';
+ wrap.style.display='flex';
+ wrap.style.zIndex='45';
+ wrap.innerHTML=
+  '<div class="modal" style="width:min(540px,calc(100vw - 32px))">'+
+   '<h2>Экспорт видео</h2>'+
+   '<p>Разрешение задаётся при растеризации SVG — без масштабирования готового изображения.</p>'+
+   '<div class="ma-exp-setup">'+
+    '<div class="field"><label>Разрешение</label><select id="maExpRes"></select></div>'+
+    '<div class="ma-exp-grid">'+
+     '<div class="field"><label>Частота кадров</label><select id="maExpFps"><option value="30">30 fps</option><option value="60">60 fps</option></select></div>'+
+     '<div class="field"><label>Качество</label><select id="maExpQual"><option value="0">Экономичный</option><option value="1">Стандартный</option><option value="2">Высокий</option></select></div>'+
+    '</div>'+
+    '<div class="ma-exp-info" id="maExpInfo"></div>'+
+    '<div class="modal-actions"><button class="btn" id="maExpCancel">Отмена</button><button class="btn primary" id="maExpGo">Экспортировать</button></div>'+
+   '</div>'+
+   '<div class="ma-exp-progress">'+
+    '<div class="ma-exp-info" id="maExpStatus">Подготовка…</div>'+
+    '<div class="progress"><div id="maExpBar"></div></div>'+
+    '<div class="modal-actions"><button class="btn" id="maExpStop">Прервать</button></div>'+
+   '</div>'+
+  '</div>';
+ document.body.appendChild(wrap);
+ var resSel=wrap.querySelector('#maExpRes');
+ PRESETS.forEach(function(p,i){var op=document.createElement('option');op.value=String(i);op.textContent=p.label;resSel.appendChild(op);});
+ resSel.value=String(saved.res);
+ wrap.querySelector('#maExpFps').value=String(saved.fps);
+ wrap.querySelector('#maExpQual').value=String(saved.q);
+ var info=wrap.querySelector('#maExpInfo');
+ function cfg(){
+  var p=PRESETS[+resSel.value],fps=+wrap.querySelector('#maExpFps').value,q=+wrap.querySelector('#maExpQual').value;
+  return {key:p.key,w:p.w,h:p.h,fps:fps,q:q,bitrate:BITRATE[p.key][fps][q]*1e6};
+ }
+ var mime=pickMime();
+ function upd(){
+  var c=cfg(),d=getDuration();
+  var codec=mime.indexOf('vp9')>=0?'VP9':(mime.indexOf('vp8')>=0?'VP8':'WebM');
+  info.innerHTML='Битрейт ≈ <b>'+(c.bitrate/1e6).toFixed(0)+' Мбит/с</b> · кодек '+codec+' · длительность '+d.toFixed(1)+' с<br>'+
+   'Экспорт идёт в реальном времени и займёт ≈ '+d.toFixed(0)+' с. Не переключайте вкладку браузера.';
+ }
+ resSel.addEventListener('change',upd);
+ wrap.querySelector('#maExpFps').addEventListener('change',upd);
+ wrap.querySelector('#maExpQual').addEventListener('change',upd);
+ upd();
+ function close(){wrap.remove();expModal=null;}
+ wrap.querySelector('#maExpCancel').addEventListener('click',close);
+ wrap.querySelector('#maExpGo').addEventListener('click',async function(){
+  var c=cfg();
+  savePrefs({res:+resSel.value,fps:c.fps,q:c.q});
+  wrap.querySelector('.modal').classList.add('ma-exp-running');
+  var bar=wrap.querySelector('#maExpBar'),status=wrap.querySelector('#maExpStatus');
+  var ui={progress:function(f,i,n){bar.style.width=(f*100).toFixed(1)+'%';status.textContent='Кадр '+i+' / '+n+' · '+(f*100).toFixed(0)+'%';},onCancel:null};
+  wrap.querySelector('#maExpStop').addEventListener('click',function(){if(ui.onCancel)ui.onCancel();});
+  try{await runExport(c,ui);}catch(err){console.error(err);toast('Ошибка экспорта: '+err.message);}
+  close();
+ });
+ expModal=wrap;
+}
+/* Перехват клика по штатной кнопке на фазе capture — родной обработчик
+   (фиксированные 1920x1080/30) не запускается. */
+document.addEventListener('click',function(e){
+ var b=e.target&&e.target.closest&&e.target.closest('#exportBtn');
+ if(!b)return;
+ e.preventDefault();
+ e.stopPropagation();
+ openExportModal();
+},true);
+
+/* ======================= КОЛЬЦА ВРАЩЕНИЯ 3D ======================= */
+var ROT_TYPES={surface3d:1,solid3d:1,curve3d:1,surfaceRevolution3d:1,vector3d:1,plane3d:1,line3d:1,point3d:1};
+var AXES=[
+ {axis:'X',prop:'rotationX',color:'#e05656',world:[1,0,0]},
+ {axis:'Y',prop:'rotationY',color:'#58b86e',world:[0,1,0]},
+ {axis:'Z',prop:'rotationZ',color:'#5c93e6',world:[0,0,1]}
+];
+var gizmoEnabled=lsGet('maGizmoV2')!=='0';
+var drag=null,renderQueued=false;
+
+function current3D(){
+ if(!gizmoEnabled||window.__maExportActive)return null;
+ if(!MA.project||!MA.selected||!MA.project3DPoint||!MA.transform3DPoint)return null;
+ if(MA.playing)return null;
+ try{if(MA.selectedGroup&&MA.selectedGroup())return null;}catch(e){}
+ var o=null;try{o=MA.selected();}catch(e){}
+ if(!o||!ROT_TYPES[o.type])return null;
+ return o;
+}
+function viewOf(o){
+ var v={};for(var k in o)v[k]=o[k];
+ try{if(MA.objectAtTime){var t=MA.objectAtTime(o,MA.currentTime);if(t)for(var k2 in t)v[k2]=t[k2];}}catch(e){}
+ return v;
+}
+function proj(p,t){try{return MA.project3DPoint(p,null,t);}catch(e){return null;}}
+/* Эффективная мировая ось вращения свойства: численная производная
+   transform3DPoint по углу. Не зависит от порядка композиции Rx/Ry/Rz. */
+function effectiveAxis(v,prop,fallback){
+ try{
+  var T=MA.transform3DPoint;
+  var c=T([0,0,0],v),p=[0.7,0.5,0.3];
+  var r=vsub(T(p,v),c),eps=0.6,base=Number(v[prop])||0;
+  var v1={},v2={},k;
+  for(k in v){v1[k]=v[k];v2[k]=v[k];}
+  v1[prop]=base+eps;v2[prop]=base-eps;
+  var d=vsub(T(p,v1),T(p,v2));
+  var a=vcross(r,d);
+  if(Math.hypot(a[0],a[1],a[2])<1e-6)return fallback;
+  return vnorm(a);
+ }catch(e){return fallback;}
+}
+function ringParams(o,v,t){
+ var c;
+ try{c=MA.transform3DPoint([0,0,0],v);}catch(e){c=[Number(v.positionX)||0,Number(v.positionY)||0,Number(v.positionZ)||0];}
+ var pc=proj(c,t);if(!pc)return null;
+ var px=140,g=document.getElementById('obj-'+o.id);
+ if(g){try{var bb=g.getBBox();px=Math.max(bb.width,bb.height)/2;}catch(e){}}
+ var desired=clampN(px*1.22+16,60,900);
+ var unit=null,dirs=[[1,0,0],[0,1,0],[0,0,1]];
+ for(var i=0;i<dirs.length;i++){
+  var p=proj(vadd(c,dirs[i]),t);
+  if(p){var d=Math.hypot(p.x-pc.x,p.y-pc.y);if(d>1e-3){unit=d;break;}}
+ }
+ var R=unit?clampN(desired/unit,0.05,200):1.5;
+ return {c:c,pc:pc,R:R};
+}
+function rotAround(p,c,a,angDeg){
+ var th=angDeg*DEG,d=vsub(p,c),cos=Math.cos(th),sin=Math.sin(th);
+ return vadd(c,vadd(vadd(vmul(d,cos),vmul(vcross(a,d),sin)),vmul(a,vdot(a,d)*(1-cos))));
+}
+function svgPoint(e){
+ var svg=$('#stageSvg');if(!svg)return null;
+ var m=svg.getScreenCTM();if(!m)return null;
+ var p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());
+ return {x:p.x,y:p.y};
+}
+function rebuildGizmo(){
+ var svg=$('#stageSvg');if(!svg)return;
+ var old=document.getElementById('maGizmoV2');if(old)old.remove();
+ var o=current3D();if(!o)return;
+ var t=MA.currentTime,v=viewOf(o),rp=ringParams(o,v,t);if(!rp)return;
+ var NS='http://www.w3.org/2000/svg';
+ var g=document.createElementNS(NS,'g');
+ g.id='maGizmoV2';g.setAttribute('data-ma-editor','1');
+ var rings=[];
+ AXES.forEach(function(ax){
+  var a=effectiveAxis(v,ax.prop,ax.world),b=planeBasis(a);
+  var pts=[],depth=0,ok=true;
+  for(var i=0;i<=72;i++){
+   var th=i/72*2*Math.PI;
+   var wp=vadd(rp.c,vadd(vmul(b.u,Math.cos(th)*rp.R),vmul(b.v,Math.sin(th)*rp.R)));
+   var p=proj(wp,t);
+   if(!p){ok=false;break;}
+   pts.push(p);depth+=(p.depth||0);
+  }
+  if(ok)rings.push({ax:ax,pts:pts,depth:depth/pts.length});
+ });
+ rings.sort(function(a,b){return a.depth-b.depth;});
+ rings.forEach(function(r){
+  var str=r.pts.map(function(p){return p.x.toFixed(1)+','+p.y.toFixed(1);}).join(' ');
+  var vis=document.createElementNS(NS,'polyline');
+  vis.setAttribute('points',str);vis.setAttribute('fill','none');
+  vis.setAttribute('stroke',r.ax.color);vis.setAttribute('stroke-width','4');
+  vis.setAttribute('stroke-opacity','0.92');vis.setAttribute('stroke-linejoin','round');
+  vis.setAttribute('pointer-events','none');
+  var hit=document.createElementNS(NS,'polyline');
+  hit.setAttribute('points',str);hit.setAttribute('fill','none');
+  hit.setAttribute('stroke','rgba(0,0,0,0)');hit.setAttribute('stroke-width','18');
+  hit.setAttribute('pointer-events','stroke');hit.setAttribute('data-axis',r.ax.axis);
+  g.appendChild(vis);g.appendChild(hit);
+  var lp=r.pts[0];
+  var label=document.createElementNS(NS,'text');
+  label.setAttribute('x',lp.x+8);label.setAttribute('y',lp.y-8);
+  label.setAttribute('fill',r.ax.color);label.setAttribute('font-size','16');
+  label.setAttribute('font-weight','700');label.setAttribute('pointer-events','none');
+  label.textContent=r.ax.axis;
+  g.appendChild(label);
+ });
+ var dot=document.createElementNS(NS,'circle');
+ dot.setAttribute('cx',rp.pc.x);dot.setAttribute('cy',rp.pc.y);dot.setAttribute('r','4.5');
+ dot.setAttribute('fill','#dfe8ec');dot.setAttribute('stroke','#101820');
+ dot.setAttribute('stroke-width','1.5');dot.setAttribute('pointer-events','none');
+ g.appendChild(dot);
+ g.addEventListener('pointerdown',onGizmoDown);
+ svg.appendChild(g);
+}
+function queueRender(){
+ if(renderQueued)return;
+ renderQueued=true;
+ requestAnimationFrame(function(){renderQueued=false;try{if(MA.renderAll)MA.renderAll();}catch(e){}});
+}
+/* Запись поворота: базовое свойство + ключевой кадр по тем же правилам,
+   что и «+ Ключ» (полный снимок анимируемых свойств в текущий момент). */
+function applyRotation(o,prop,val){
+ o[prop]=val;
+ try{
+  if(MA.upsertKeyframe&&o.keyframes&&o.keyframes.length){
+   var t=MA.currentTime,v=MA.objectAtTime?MA.objectAtTime(o,t):o,props={};
+   var list=MA.KEYFRAME_PROPS||['x','y','w','h','rotation','opacity','color','size','strokeWidth','x0','angleDeg','parameterA','parameterB','cameraYaw','cameraPitch','cameraRoll','cameraZoom','positionX','positionY','positionZ','rotationX','rotationY','rotationZ','scaleX','scaleY','scaleZ','sweepAngle'];
+   for(var i=0;i<list.length;i++){var k=list[i];if(v[k]!==undefined)props[k]=v[k];}
+   props[prop]=val;
+   MA.upsertKeyframe(o,t,props);
+  }
+ }catch(e){console.warn('keyframe:',e);}
+}
+function onGizmoDown(e){
+ var axis=e.target&&e.target.getAttribute&&e.target.getAttribute('data-axis');
+ if(!axis)return;
+ e.preventDefault();e.stopPropagation();
+ var o=current3D();if(!o)return;
+ var ax=null;AXES.forEach(function(a){if(a.axis===axis)ax=a;});
+ var v=viewOf(o),t=MA.currentTime,rp=ringParams(o,v,t);if(!rp)return;
+ var p0=svgPoint(e);if(!p0)return;
+ var ang0=Math.atan2(p0.y-rp.pc.y,p0.x-rp.pc.x);
+ /* Самокалибровка: сколько экранных радиан даёт +1 рад поворота свойства.
+    Автоматически учитывает знак, ракурс и сплюснутость кольца. */
+ var k=1;
+ try{
+  var a=effectiveAxis(v,ax.prop,ax.world),b=planeBasis(a);
+  var wp=vadd(rp.c,vmul(b.u,rp.R));
+  var pa=proj(wp,t),pb=proj(rotAround(wp,rp.c,a,2),t);
+  if(pa&&pb){
+   var da=wrapPi(Math.atan2(pb.y-rp.pc.y,pb.x-rp.pc.x)-Math.atan2(pa.y-rp.pc.y,pa.x-rp.pc.x));
+   var kk=da/(2*DEG);
+   if(Math.abs(kk)>0.12&&Math.abs(kk)<6)k=kk;
+  }
+ }catch(err){}
+ drag={o:o,ax:ax,startVal:Number(v[ax.prop])||0,angPrev:ang0,accum:0,k:k,center:rp.pc,pointerId:e.pointerId,moved:false};
+ var svg=$('#stageSvg');
+ try{svg.setPointerCapture(e.pointerId);}catch(err){}
+ window.addEventListener('pointermove',onGizmoMove);
+ window.addEventListener('pointerup',onGizmoUp);
+ window.addEventListener('pointercancel',onGizmoUp);
+ window.addEventListener('keydown',onDragKey,true);
+}
+function onGizmoMove(e){
+ if(!drag)return;
+ var p=svgPoint(e);if(!p)return;
+ var ang=Math.atan2(p.y-drag.center.y,p.x-drag.center.x);
+ drag.accum+=wrapPi(ang-drag.angPrev);
+ drag.angPrev=ang;
+ if(!drag.moved){
+  if(Math.abs(drag.accum)<0.004)return;
+  drag.moved=true;
+  try{if(MA.pushHistory)MA.pushHistory();}catch(err){}
+ }
+ var val=drag.startVal+(drag.accum/drag.k)/DEG;
+ val=Math.round(val*10)/10;
+ applyRotation(drag.o,drag.ax.prop,val);
+ queueRender();
+}
+function cleanupDrag(){
+ window.removeEventListener('pointermove',onGizmoMove);
+ window.removeEventListener('pointerup',onGizmoUp);
+ window.removeEventListener('pointercancel',onGizmoUp);
+ window.removeEventListener('keydown',onDragKey,true);
+ var svg=$('#stageSvg');
+ if(svg&&drag){try{svg.releasePointerCapture(drag.pointerId);}catch(e){}}
+}
+function onGizmoUp(){
+ if(!drag)return;
+ var moved=drag.moved,ax=drag.ax,val=drag.o[ax.prop];
+ cleanupDrag();drag=null;
+ try{if(MA.renderAll)MA.renderAll();}catch(e){}
+ if(moved){autosave();toast('Поворот '+ax.axis+': '+(Math.round(val*10)/10)+'°');}
+}
+function onDragKey(e){
+ if(e.key!=='Escape')return;
+ e.preventDefault();e.stopPropagation();
+ if(!drag)return;
+ var moved=drag.moved;
+ cleanupDrag();drag=null;
+ if(moved){try{if(MA.undoAction)MA.undoAction();}catch(err){}}
+ try{if(MA.renderAll)MA.renderAll();}catch(err){}
+ toast('Вращение отменено');
+}
+/* Кнопка включения колец на панели холста */
+(function(){
+ var tb=$('.stage-toolbar'),anchor=$('#camera3dFocus');
+ if(!tb||!anchor||$('#maGizmoToggle'))return;
+ var b=document.createElement('button');
+ b.id='maGizmoToggle';b.className='btn';
+ b.title='Кольца вращения выбранного 3D-объекта: X — красное, Y — зелёное, Z — синее. Тяни кольцо для поворота; Esc — отмена.';
+ function upd(){b.textContent='Кольца: '+(gizmoEnabled?'вкл.':'выкл.');}
+ upd();
+ b.addEventListener('click',function(){
+  gizmoEnabled=!gizmoEnabled;
+  lsSet('maGizmoV2',gizmoEnabled?'1':'0');
+  upd();rebuildGizmo();
+ });
+ tb.insertBefore(b,anchor);
+})();
+/* Перерисовка гизмо после каждого renderAll (приложение пересобирает SVG). */
+(function(){
+ var svg=$('#stageSvg');if(!svg)return;
+ var mo=new MutationObserver(function(){
+  if(window.__maExportActive)return;
+  if(!document.getElementById('maGizmoV2'))rebuildGizmo();
+ });
+ mo.observe(svg,{childList:true});
+ rebuildGizmo();
+})();
+if(!MA.project3DPoint)console.info('MA_UPDATE_V2: мост к 3D-проекции недоступен, кольца отключены; экспорт работает.');
+})();
+/* MA_UPDATE_V2_MODULE_END */
 </script>
 </body>
 </html>
