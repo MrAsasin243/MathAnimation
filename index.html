@@ -2961,7 +2961,7 @@ t от 0 до 12.566</code></pre>
       html+=`<div class="field-help">Изменяй размер маркерами на рамке объекта. Для текста, формул, окружностей и точек сохраняются пропорции; у отрезков и стрелок можно двигать концы.</div><div class="field-row">${field('X','x',Math.round(view.x),'number')}${field('Y','y',Math.round(view.y),'number')}</div>`;
       if(['circle','dot','geoPoint'].includes(o.type))html+=o.type==='geoPoint'?'':field(o.type==='circle'?'Диаметр':'Размер','w',Math.round(view.w),'number');
       else if(['line','arrow'].includes(o.type))html+=`<div class="field-row">${field('Ширина','w',Math.round(view.w),'number')}${field('Высота','h',Math.round(view.h),'number')}</div>`;
-      else if(['text','formula','graph','bifurcation','rect','vectorField','fieldParticles','surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','physicsGraph'].includes(o.type))html+=`<div class="field-row">${field('Ширина','w',Math.round(o.w),'number')}${field('Высота','h',Math.round(o.h),'number')}</div>`;
+      else if(['text','formula','graph','bifurcation','rect','vectorField','fieldParticles','surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','physicsGraph','magneticField3d','lorentzParticle3d'].includes(o.type))html+=`<div class="field-row">${field('Ширина','w',Math.round(o.w),'number')}${field('Высота','h',Math.round(o.h),'number')}</div>`;
     }
     if(o.type==='text'||o.type==='formula')html+=field('Размер шрифта','size',view.size??o.size,'number');
     html+=`<div class="field-row">${field('Цвет','color',view.color,'color')}${field('Толщина линии','strokeWidth',view.strokeWidth||7,'number')}</div><div class="field-row">${field('Поворот, °','rotation',Math.round(view.rotation||0),'number','step="1"')}${field('Прозрачность 0–1','opacity',Number(view.opacity??1).toFixed(2),'number','min="0" max="1" step="0.05"')}</div>`;
@@ -3867,7 +3867,7 @@ t от 0 до 12.566</code></pre>
 ;
 // MA_UPDATE_V2_BRIDGE_START
 try{
-window.__MA__={
+window.__MA__={redoAction:(...a)=>{if(typeof redo==='function')return redo(...a);if(typeof window.redo==='function')return window.redo(...a);window.dispatchEvent(new KeyboardEvent('keydown',{key:'y',code:'KeyY',ctrlKey:true,bubbles:true,cancelable:true}));},
  get project(){return typeof project!=='undefined'?project:null;},
  get currentTime(){return typeof currentTime!=='undefined'?currentTime:0;},
  set currentTime(v){if(typeof currentTime!=='undefined'){currentTime=v;}},
