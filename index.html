@@ -2354,10 +2354,10 @@
     const v=sceneViewport3D(currentTime),view=objectAtTime(o,currentTime),worldPoints=collect3DWorldPoints(o,currentTime),screenPoints=worldPoints.map(p=>project3DPoint(p,null,currentTime)).filter(Boolean).map(p=>applyElementScreenTransform(p,o,currentTime));
     if(!screenPoints.length){const p=applyElementScreenTransform(project3DPoint([0,0,0],view,currentTime)||{x:v.x,y:v.y},o,currentTime);screenPoints.push(p);}
     let left=Math.min(...screenPoints.map(p=>p.x)),right=Math.max(...screenPoints.map(p=>p.x)),top=Math.min(...screenPoints.map(p=>p.y)),bottom=Math.max(...screenPoints.map(p=>p.y));
-    if(right-left<34){const cx=(left+right)/2;left=cx-17;right=cx+17;}if(bottom-top<34){const cy=(top+bottom)/2;top=cy-17;bottom=cy+17;}
-    const pad=10;left-=pad;right+=pad;top-=pad;bottom+=pad;
-    stage.appendChild(svgEl('rect',{x:left,y:top,width:right-left,height:bottom-top,rx:7,fill:'none',stroke:'#c8dce7','stroke-width':2,'stroke-dasharray':'7 5','pointer-events':'none'}));
-    const label=svgEl('text',{x:left,y:top-10,'text-anchor':'start',fill:'#c8dce7','font-size':17,'font-weight':600,'pointer-events':'none'});label.textContent=o?.name||typeLabel(o);stage.appendChild(label);
+    const minSize=stageUnitsForPixels(34);if(right-left<minSize){const cx=(left+right)/2;left=cx-minSize/2;right=cx+minSize/2;}if(bottom-top<minSize){const cy=(top+bottom)/2;top=cy-minSize/2;bottom=cy+minSize/2;}
+    const pad=stageUnitsForPixels(10);left-=pad;right+=pad;top-=pad;bottom+=pad;
+    stage.appendChild(svgEl('rect',{x:left,y:top,width:right-left,height:bottom-top,rx:7,fill:'none',stroke:'#c8dce7','stroke-width':2,'stroke-dasharray':'7 5','pointer-events':'none','vector-effect':'non-scaling-stroke'}));
+    const label=svgEl('text',{x:left,y:top-stageUnitsForPixels(10),'text-anchor':'start',fill:'#c8dce7','font-size':stageUnitsForPixels(17),'font-weight':600,'pointer-events':'none'});label.textContent=o?.name||typeLabel(o);stage.appendChild(label);
     const probe={...view,positionX:Number(view.positionX)||0,positionY:Number(view.positionY)||0,positionZ:Number(view.positionZ)||0,rotationX:0,rotationY:0,rotationZ:0,scaleX:1,scaleY:1,scaleZ:1};
     const originRaw=project3DPoint([0,0,0],probe,currentTime);if(!originRaw)return;const origin=applyElementScreenTransform(originRaw,o,currentTime);
     const axes=[['x',[1.7,0,0],'#ed7777'],['y',[0,1.7,0],'#82d69b'],['z',[0,0,1.7],'#83b9ee']];
@@ -2365,7 +2365,7 @@
       const line=svgEl('line',{x1:origin.x,y1:origin.y,x2:end.x,y2:end.y,stroke:color,'stroke-width':stageUnitsForPixels(7),'stroke-linecap':'round','pointer-events':'stroke','data-3d-gizmo-axis':axis,cursor:'grab'});stage.appendChild(line);
       const handle=svgEl('circle',{cx:end.x,cy:end.y,r:stageUnitsForPixels(15),fill:color,stroke:'#101820','stroke-width':2.5,'pointer-events':'all','data-3d-gizmo-axis':axis,cursor:'grab'});stage.appendChild(handle);
       const hit=svgEl('circle',{cx:end.x,cy:end.y,r:stageUnitsForPixels(25),fill:'transparent','pointer-events':'all','data-3d-gizmo-axis':axis,cursor:'grab'});stage.appendChild(hit);
-      const text=svgEl('text',{x:end.x+13,y:end.y-13,fill:color,'font-size':18,'font-weight':750,'pointer-events':'none'});text.textContent=axis.toUpperCase();stage.appendChild(text);
+      const text=svgEl('text',{x:end.x+stageUnitsForPixels(13),y:end.y-stageUnitsForPixels(13),fill:color,'font-size':stageUnitsForPixels(16),'font-weight':750,'pointer-events':'none'});text.textContent=axis.toUpperCase();stage.appendChild(text);
     }
     stage.appendChild(svgEl('circle',{cx:origin.x,cy:origin.y,r:stageUnitsForPixels(21),fill:'transparent','pointer-events':'all','data-3d-gizmo-center':'true',cursor:'grab'}));
     stage.appendChild(svgEl('circle',{cx:origin.x,cy:origin.y,r:stageUnitsForPixels(9),fill:'#f4f6f7',stroke:'#101820','stroke-width':2.5,'pointer-events':'none'}));
@@ -2972,7 +2972,7 @@
   // Direct manipulation on the stage: object movement, edge/corner resizing,
   // and endpoint editing for lines/arrows. Pointer coordinates always use scene units.
   let stageDrag=null,stageResize=null,activeStagePointerId=null;
-  function captureStagePointer(e){if(activeStagePointerId!==null&&activeStagePointerId!==e.pointerId)return false;activeStagePointerId=e.pointerId;try{if(!stage.hasPointerCapture?.(e.pointerId))captureStagePointer(e);}catch(_){/* window-level pointer handlers remain as a fallback */}return true;}
+  function captureStagePointer(e){if(activeStagePointerId!==null&&activeStagePointerId!==e.pointerId)return false;activeStagePointerId=e.pointerId;try{if(!stage.hasPointerCapture?.(e.pointerId))stage.setPointerCapture(e.pointerId);}catch(_){/* window-level pointer handlers remain as a fallback */}return true;}
   function stagePoint(e){
     const pt=stage.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const ctm=stage.getScreenCTM();
     if(ctm)return pt.matrixTransform(ctm.inverse());
