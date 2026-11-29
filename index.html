@@ -391,7 +391,12 @@
     const c=project.meta.camera3d||(project.meta.camera3d=normalizeCamera3D());
     if(!c.keyframes.length){Object.assign(c,props);return;}
     let key=c.keyframes.find(k=>Math.abs(k.time-time)<.025);
-    if(!key){key={id:uid(),time,props:{...camera3DAt(time)}};c.keyframes.push(key);}
+    if(!key){
+      // camera3DAt() also exposes the keyframes array; never copy it into key.props.
+      // Keeping only animatable scalar properties prevents a circular project structure.
+      const state=camera3DAt(time),keyProps=Object.fromEntries(CAMERA3D_ANIM_PROPS.map(name=>[name,state[name]]));
+      key={id:uid(),time,props:keyProps};c.keyframes.push(key);
+    }
     Object.assign(key.props,props);c.keyframes.sort((a,b)=>a.time-b.time);
   }
   function addCamera3DKeyframe(){
