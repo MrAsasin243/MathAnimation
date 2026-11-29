@@ -268,7 +268,7 @@
     geoChord:{type:'geoChord',name:'Хорда окружности',circleId:null,pointIds:[],x:960,y:540,w:240,h:0,color:'#86b7a5',strokeWidth:7,start:0,duration:.55,animation:'draw'},
     geoArc:{type:'geoArc',name:'Дуга окружности',pointIds:[],x:960,y:540,w:200,h:200,color:'#e4b77f',strokeWidth:7,start:0,duration:.65,animation:'draw'},
     geoSector:{type:'geoSector',name:'Сектор окружности',pointIds:[],x:960,y:540,w:200,h:200,color:'#86b7a5',fill:'none',fillOpacity:.18,strokeWidth:7,start:0,duration:.65,animation:'draw'},
-    graphProbe:{type:'graphProbe',name:'Точка и касательная на графике',graphId:null,x0:1,showTangent:true,showVertical:true,x:960,y:540,w:120,h:120,color:'#e4b77f',strokeWidth:5,start:0,duration:.35,animation:'grow'},
+    graphProbe:{type:'graphProbe',name:'Точка и касательная на графике',graphId:null,x0:1,showTangent:true,showVertical:true,showTangentVector:true,x:960,y:540,w:120,h:120,color:'#e4b77f',strokeWidth:5,start:0,duration:.35,animation:'grow'},
     graphIntegral:{type:'graphIntegral',name:'Интеграл и суммы Римана',graphId:null,x:960,y:570,w:1080,h:650,xA:-2,xB:2,rectangles:12,method:'midpoint',display:'both',color:'#d5b18a',strokeWidth:2,start:0,duration:2,animation:'draw'},
     vectorField:{type:'vectorField',name:'Векторное поле',x:960,y:540,w:1100,h:700,xMin:-5,xMax:5,yMin:-3,yMax:3,uExpr:'-y',vExpr:'x',gridX:15,gridY:9,normalizeVectors:true,vectorScale:1,showAxes:true,color:'#8eb8d4',strokeWidth:3,start:0,duration:.7,animation:'fade'},
     fieldParticles:{type:'fieldParticles',name:'Движение частиц в поле',fieldId:null,x:960,y:540,w:1100,h:700,count:16,seedLayout:'center',seedPoints:'',speed:1,trailSeconds:5,boundary:'stop',particleSize:7,color:'#e4b77f',strokeWidth:3,start:0,duration:10,animation:'none',simulationVersion:2},
@@ -342,7 +342,7 @@
     if(!quiet)notify(labels[stageToolMode]);
   }
   function collect3DWorldPoints(o,time=currentTime){
-    const v=objectAtTime(o,time),local=[];
+    const v=applySurfaceMotionToObject({...o,...objectAtTime(o,time)},time),local=[];
     const add=p=>{if(Array.isArray(p)&&p.length===3&&p.every(Number.isFinite))local.push(p);};
     try{
       if(o.type==='solid3d')solid3DMesh(v).forEach(face=>face.forEach(add));
@@ -419,6 +419,31 @@
   }
   function is3DObject(o){return !!o&&['surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','magneticField3d','lorentzParticle3d'].includes(o.type);}
 
+  // MATHANIMATION_SURFACE_MOTION_V1: persistent configuration for a point/vector constrained to z=f(x,y).
+  function normalizeSurfaceMotion(raw){
+    if(!raw||typeof raw!=='object')return null;
+    const result={
+      surfaceId:String(raw.surfaceId||''),
+      xExpr:String(raw.xExpr??'t').slice(0,180),
+      yExpr:String(raw.yExpr??'0').slice(0,180),
+      tMin:Number.isFinite(Number(raw.tMin))?Number(raw.tMin):-3.2,
+      tMax:Number.isFinite(Number(raw.tMax))?Number(raw.tMax):3.2,
+      start:clamp(Number.isFinite(Number(raw.start))?Number(raw.start):0,0,300),
+      duration:clamp(Number.isFinite(Number(raw.duration))?Number(raw.duration):5,.05,300),
+      easing:raw.easing==='smooth'?'smooth':'linear',
+      repeat:!!raw.repeat,
+      showTrace:raw.showTrace!==false,
+      vectorTangent:raw.vectorTangent!==false,
+      vectorLength:clamp(Number.isFinite(Number(raw.vectorLength))?Number(raw.vectorLength):1.2,.05,20)
+    };
+    if(result.tMax<=result.tMin)result.tMax=result.tMin+1;
+    return result;
+  }
+  function defaultSurfaceMotion(surfaceId){
+    const surface=project?.elements?.find(item=>item.id===surfaceId&&item.type==='surface3d');
+    const y=surface?(Number(surface.yMin)+Number(surface.yMax))/2:0;
+    return normalizeSurfaceMotion({surfaceId,xExpr:'t',yExpr:String(Number.isFinite(y)?y:0),tMin:surface?Number(surface.xMin):-3.2,tMax:surface?Number(surface.xMax):3.2,start:currentTime,duration:5,easing:'linear',repeat:false,showTrace:true,vectorTangent:true,vectorLength:1.2});
+  }
   function normalizeProject(p){
     if(!p||!p.meta||!Array.isArray(p.elements))throw new Error('Неверный формат проекта');
     p.version=1;p.animationSequences=Array.isArray(p.animationSequences)?p.animationSequences:[];p.meta.width=W;p.meta.height=H;p.meta.fps=30;p.meta.duration=clamp(Number(p.meta.duration)||12,3,300);p.meta.background=p.meta.background||'#111820';p.meta.showCanvasGrid=!!p.meta.showCanvasGrid;p.meta.snapToGrid=!!p.meta.snapToGrid;p.meta.gridSize=([20,40,80,120].includes(Number(p.meta.gridSize))?Number(p.meta.gridSize):40);p.meta.camera3d=normalizeCamera3D(p.meta.camera3d,p.elements);p.elements=p.elements.map(o=>{const v={...o,id:o.id||uid(),start:Math.max(0,Number(o.start)||0),duration:Math.max(.1,Number(o.duration)||1)};v.rotation=Number.isFinite(Number(v.rotation))?Number(v.rotation):0;v.opacity=Number.isFinite(Number(v.opacity))?clamp(Number(v.opacity),0,1):1;v.strokeWidth=Number.isFinite(Number(v.strokeWidth))?Number(v.strokeWidth):7;v.keyframeEasing=['linear','smooth'].includes(v.keyframeEasing)?v.keyframeEasing:'smooth';if(['surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','magneticField3d','lorentzParticle3d'].includes(v.type))for(const key of OBJECT3D_TRANSFORM_PROPS)v[key]=Number.isFinite(Number(v[key]))?Number(v[key]):OBJECT3D_TRANSFORM_BASE[key];v.keyframes=Array.isArray(v.keyframes)?v.keyframes.map(k=>({id:k.id||uid(),time:clamp(Number(k.time)||0,0,p.meta.duration),props:Object.fromEntries(Object.entries(k.props||{}).filter(([key,val])=>KEYFRAME_PROPS.includes(key)&&(key==='color'?typeof val==='string':Number.isFinite(Number(val)))).map(([key,val])=>[key,key==='color'?String(val):Number(val)]))})).filter(k=>Object.keys(k.props).length).sort((a,b)=>a.time-b.time):[];if(v.motionPath&&Array.isArray(v.motionPath.points)&&v.motionPath.points.length===4){v.motionPath={...v.motionPath,points:v.motionPath.points.map(pt=>({x:Number.isFinite(Number(pt.x))?Number(pt.x):Number(v.x)||0,y:Number.isFinite(Number(pt.y))?Number(pt.y):Number(v.y)||0})),start:clamp(Number(v.motionPath.start)||0,0,p.meta.duration),duration:clamp(Number(v.motionPath.duration)||4,.1,300),easing:v.motionPath.easing==='linear'?'linear':'smooth',showPath:v.motionPath.showPath!==false,showTrace:v.motionPath.showTrace!==false,orient:!!v.motionPath.orient};}else delete v.motionPath;if(v.type==='graphIntegral'){v.graphId=String(v.graphId||'');v.xA=Number.isFinite(Number(v.xA))?Number(v.xA):-2;v.xB=Number.isFinite(Number(v.xB))?Number(v.xB):2;v.rectangles=clamp(Math.round(Number(v.rectangles)||12),2,200);v.method=['left','right','midpoint'].includes(v.method)?v.method:'midpoint';v.display=['area','riemann','both'].includes(v.display)?v.display:'both';}const rawShapeMorphs=Array.isArray(v.shapeMorphs)?v.shapeMorphs:(v.shapeMorph?[v.shapeMorph]:[]);v.shapeMorphs=rawShapeMorphs.filter(m=>m&&['circle','rect'].includes(m.from)&&['circle','rect'].includes(m.to)&&m.from!==m.to).map(m=>({from:m.from,to:m.to,start:clamp(Number(m.start)||0,0,p.meta.duration),duration:clamp(Number(m.duration)||1.5,.1,300)})).sort((a,b)=>a.start-b.start);delete v.shapeMorph;const rawFormulaMorphs=Array.isArray(v.formulaMorphs)?v.formulaMorphs:(v.formulaMorph?[v.formulaMorph]:[]);v.formulaMorphs=v.type==='formula'?rawFormulaMorphs.filter(m=>m&&typeof m.from==='string'&&typeof m.to==='string').map(m=>({from:m.from,to:m.to,start:clamp(Number(m.start)||0,0,p.meta.duration),duration:clamp(Number(m.duration)||1.5,.1,300),mode:['matching','crossfade'].includes(m.mode)?m.mode:'matching'})).sort((a,b)=>a.start-b.start):[];delete v.formulaMorph;if(v.type==='graph'){if(!v.expression){v.expression=({sin:'sin(x)',cos:'cos(x)',quadratic:'x^2',linear:'x'}[v.graph]||'sin(x)');}v.xMin=Number.isFinite(Number(v.xMin))?Number(v.xMin):-6.28;v.xMax=Number.isFinite(Number(v.xMax))?Number(v.xMax):6.28;v.yMin=Number.isFinite(Number(v.yMin))?Number(v.yMin):-2;v.yMax=Number.isFinite(Number(v.yMax))?Number(v.yMax):2;v.samples=clamp(Number(v.samples)||600,100,2000);v.parameterA=Number.isFinite(Number(v.parameterA))?Number(v.parameterA):1;v.parameterB=Number.isFinite(Number(v.parameterB))?Number(v.parameterB):0;v.showGrid=v.showGrid!==false;v.showAxes=v.showAxes!==false;}if(v.type==='vectorField'){v.uExpr=String(v.uExpr??'-y');v.vExpr=String(v.vExpr??'x');v.xMin=Number.isFinite(Number(v.xMin))?Number(v.xMin):-5;v.xMax=Number.isFinite(Number(v.xMax))?Number(v.xMax):5;v.yMin=Number.isFinite(Number(v.yMin))?Number(v.yMin):-3;v.yMax=Number.isFinite(Number(v.yMax))?Number(v.yMax):3;v.gridX=clamp(Math.round(Number(v.gridX)||15),5,28);v.gridY=clamp(Math.round(Number(v.gridY)||9),4,20);v.vectorScale=clamp(Number(v.vectorScale)||1,.1,4);v.normalizeVectors=v.normalizeVectors!==false;v.showAxes=v.showAxes!==false;}if(v.type==='fieldParticles'){v.fieldId=String(v.fieldId||'');v.count=clamp(Math.round(Number(v.count)||16),2,40);v.seedLayout=['left','grid','center','custom'].includes(v.seedLayout)?v.seedLayout:'center';v.seedPoints=String(v.seedPoints??'');v.speed=clamp(Number(v.speed)||1,.05,5);v.trailSeconds=clamp(Number(v.trailSeconds)||5,0,20);v.boundary=['wrap','stop','reflect'].includes(v.boundary)?v.boundary:'stop';v.particleSize=clamp(Number(v.particleSize)||7,2,24);if(Number(v.simulationVersion||0)<2){if(v.seedLayout==='left'&&v.boundary==='wrap'){v.seedLayout='center';v.boundary='stop';}v.simulationVersion=2;}}if(v.type==='surface3d'){
@@ -463,6 +488,7 @@
     if(v.type==='point3d'){
       for(const k of ['pointX','pointY','pointZ'])v[k]=Number.isFinite(Number(v[k]))?Number(v[k]):0;v.pointLabel=String(v.pointLabel??'A').slice(0,24);v.pointRadius=clamp(Number(v.pointRadius)||8,2,24);v.showLabel=v.showLabel!==false;
     }
+    if(v.type==='point3d'||v.type==='vector3d')v.surfaceMotion=normalizeSurfaceMotion(v.surfaceMotion);
     if(v.type==='solidSlice3d'){
       v.solidId=String(v.solidId||'');for(const k of ['planeX','planeY','planeZ','normalX','normalY','normalZ'])v[k]=Number.isFinite(Number(v[k]))?Number(v[k]):({normalZ:1}[k]||0);
       if(Math.hypot(v.normalX,v.normalY,v.normalZ)<1e-8)v.normalZ=1;v.planeExtent=clamp(Number(v.planeExtent)||2.8,.2,20);v.planeOpacity=clamp(Number(v.planeOpacity??.12),0,.7);v.showPlane=v.showPlane!==false;v.showFill=v.showFill!==false;v.strokeWidth=clamp(Number(v.strokeWidth)||4,1,16);
@@ -1200,7 +1226,8 @@
       const mapX=v=>frame.plotL+(v-frame.xMin)/(frame.xMax-frame.xMin)*frame.plotW,mapY=v=>frame.plotB-(v-frame.yMin)/(frame.yMax-frame.yMin)*frame.plotH;
       const point={x:mapX(x0),y:mapY(y0)},h=Math.max(1e-5,Math.abs(x0)*1e-5,(frame.xMax-frame.xMin)*1e-5),derivative=(fn(x0+h,parameterA,parameterB)-fn(x0-h,parameterA,parameterB))/(2*h),pixelSlope=-(frame.plotH/(frame.yMax-frame.yMin))/(frame.plotW/(frame.xMax-frame.xMin))*derivative;
       const tangent=Number.isFinite(pixelSlope)?clipGeometryLine(point,{x:1,y:pixelSlope}):null,vertical=o.showVertical!==false?[{x:point.x,y:frame.plotT},{x:point.x,y:frame.plotB}]:null;
-      const all=[point,...(tangent||[]),...(vertical||[])],xs=all.map(v=>v.x),ys=all.map(v=>v.y);return {kind:'graphProbe',point,tangent,vertical,yValue:y0,derivative,bounds:{left:Math.min(...xs)-18,right:Math.max(...xs)+18,top:Math.min(...ys)-18,bottom:Math.max(...ys)+18}};
+      const vectorLength=54/Math.sqrt(1+(Number.isFinite(pixelSlope)?pixelSlope*pixelSlope:0)),tangentVector=Number.isFinite(pixelSlope)?{x:point.x+vectorLength,y:point.y+pixelSlope*vectorLength}:null;
+      const all=[point,...(tangent||[]),...(vertical||[]),...(o.showTangentVector!==false&&tangentVector?[tangentVector]:[])],xs=all.map(v=>v.x),ys=all.map(v=>v.y);return {kind:'graphProbe',point,tangent,tangentVector,vertical,yValue:y0,derivative,bounds:{left:Math.min(...xs)-18,right:Math.max(...xs)+18,top:Math.min(...ys)-18,bottom:Math.max(...ys)+18}};
     }
     const ids=o.pointIds||[],pts=ids.map(id=>geoPointPosition(id,t,o,seen));if(pts.some(p=>!p))return null;
     const minX=Math.min(...pts.map(p=>p.x)),maxX=Math.max(...pts.map(p=>p.x)),minY=Math.min(...pts.map(p=>p.y)),maxY=Math.max(...pts.map(p=>p.y));
@@ -1319,6 +1346,21 @@
   }
   function createGraphProbe(){
     const graph=selectedGraph();if(!graph){notify('Выбери график функции');return;}pushHistory();const o=makeObject('graphProbe');o.graphId=graph.id;o.x0=clamp(0,graph.xMin,graph.xMax);o.name=`Точка на графике ${graph.expression||'f(x)'}`;o.start=currentTime;o.duration=.35;o.animation='grow';project.elements.push(o);selectedId=o.id;selectedIds=[];selectedGroupId=null;renderAll();notify('Добавлена точка на графике с касательной и вертикалью. Измени x₀ в свойствах или анимируй его ключевыми кадрами.');
+  }
+  function animateGraphProbeAcrossGraph(o=selected()){
+    if(!o||o.type!=='graphProbe'){notify('Сначала выбери точку и касательную на графике');return;}
+    const graph=project.elements.find(item=>item.id===o.graphId&&item.type==='graph');
+    if(!graph){notify('Исходный график не найден');return;}
+    const xStart=Number(graph.xMin),xEnd=Number(graph.xMax);
+    if(!Number.isFinite(xStart)||!Number.isFinite(xEnd)||xEnd<=xStart){notify('Проверь диапазон X исходного графика');return;}
+    const start=clamp(currentTime,0,299),duration=Math.min(4,300-start),end=start+duration;
+    if(duration<.05){notify('Недостаточно места по времени для анимации');return;}
+    pushHistory();
+    // Replace only x0 keys; keep unrelated animated properties untouched.
+    o.keyframes=(o.keyframes||[]).map(key=>{const props={...(key.props||{})};delete props.x0;return {...key,props};}).filter(key=>Object.keys(key.props).length);
+    o.x0=xStart;upsertKeyframe(o,start,{x0:xStart});upsertKeyframe(o,end,{x0:xEnd});
+    if(end>project.meta.duration){project.meta.duration=Math.min(300,Math.ceil(end*10)/10);$('totalDuration').value=project.meta.duration;}
+    renderAll();setTime(start);play();notify(`Точка и касательная проходят график за ${duration.toFixed(1)} сек.`);
   }
   function createThroughLine(type){
     const points=selectedPointIds(),lines=selectedLinearIds();if(points.length!==1||lines.length!==1||selectedIds.length!==2){notify('Выбери один линейный объект и одну опорную точку');return;}
@@ -1565,6 +1607,98 @@
     const denom=distance-rz;
     if(!Number.isFinite(denom)||denom<Math.max(1.8,distance*.32))return null;
     return {x:camera.centerX+rx*focal/denom,y:camera.centerY-ry*focal/denom,depth:rz,denom};
+  }
+  const surfaceMotionFunctionCache=new Map();
+  function surfaceMotionFunction(expression,variables){
+    const key=variables.join(',')+'|'+String(expression);
+    if(surfaceMotionFunctionCache.has(key))return surfaceMotionFunctionCache.get(key);
+    const fn=compileMathExpression(String(expression),variables);
+    if(surfaceMotionFunctionCache.size>120)surfaceMotionFunctionCache.clear();
+    surfaceMotionFunctionCache.set(key,fn);return fn;
+  }
+  function inverseTransform3DDirection(direction,o){
+    let [x,y,z]=direction;
+    const rz=(Number(o.rotationZ)||0)*Math.PI/180,ry=(Number(o.rotationY)||0)*Math.PI/180,rx=(Number(o.rotationX)||0)*Math.PI/180;
+    let c=Math.cos(rz),s=Math.sin(rz),nx=x*c+y*s,ny=-x*s+y*c;x=nx;y=ny;
+    c=Math.cos(ry);s=Math.sin(ry);nx=x*c-z*s;let nz=x*s+z*c;x=nx;z=nz;
+    c=Math.cos(rx);s=Math.sin(rx);ny=y*c+z*s;nz=-y*s+z*c;y=ny;z=nz;
+    return [x/Math.max(.05,Number(o.scaleX)||1),y/Math.max(.05,Number(o.scaleY)||1),z/Math.max(.05,Number(o.scaleZ)||1)];
+  }
+  function inverseTransform3DPoint(point,o){
+    const relative=[point[0]-(Number(o.positionX)||0),point[1]-(Number(o.positionY)||0),point[2]-(Number(o.positionZ)||0)];
+    return inverseTransform3DDirection(relative,o);
+  }
+  function surfaceMotionParameter(motion,time){
+    const elapsed=(time-motion.start)/Math.max(.001,motion.duration);let q;
+    if(elapsed<0)q=0;else if(motion.repeat)q=elapsed-Math.floor(elapsed);else q=clamp(elapsed,0,1);
+    if(motion.easing==='smooth')q=q*q*(3-2*q);
+    return motion.tMin+(motion.tMax-motion.tMin)*q;
+  }
+  function surfaceMotionContext(motion,surface){
+    try{
+      const xFn=surfaceMotionFunction(motion.xExpr,['t','a','b']),yFn=surfaceMotionFunction(motion.yExpr,['t','a','b']);
+      const fn=surfaceMotionFunction(surface.expression||'sin(sqrt(x^2+y^2))',['x','y','a','b']);
+      const xMin=Number(surface.xMin),xMax=Number(surface.xMax),yMin=Number(surface.yMin),yMax=Number(surface.yMax),a=Number(surface.parameterA)||1,b=Number(surface.parameterB)||0,zScale=Number(surface.zScale)||1;
+      let autoFactor=1;
+      if(surface.autoScaleZ!==false){
+        const n=clamp(Math.round(Number(surface.meshResolution)||22),8,40);let maxAbsZ=0;
+        for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){
+          const sx=xMin+(xMax-xMin)*i/n,sy=yMin+(yMax-yMin)*j/n,value=fn(sx,sy,a,b);
+          if(Number.isFinite(value))maxAbsZ=Math.max(maxAbsZ,Math.abs(value));
+        }
+        if(maxAbsZ*zScale>2.25)autoFactor=2.25/(maxAbsZ*zScale);
+      }
+      return {xFn,yFn,fn,xMin,xMax,yMin,yMax,a,b,zScale,autoFactor};
+    }catch(_){return null;}
+  }
+  function surfaceMotionWorldPoint(motion,surface,param,context=null){
+    try{
+      const ctx=context||surfaceMotionContext(motion,surface);if(!ctx)return null;
+      const x=ctx.xFn(param,ctx.a,ctx.b),y=ctx.yFn(param,ctx.a,ctx.b),tol=1e-7;
+      if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+      if(x<ctx.xMin-tol||x>ctx.xMax+tol||y<ctx.yMin-tol||y>ctx.yMax+tol)return null;
+      const rawZ=ctx.fn(x,y,ctx.a,ctx.b);if(!Number.isFinite(rawZ))return null;
+      const z=clamp(rawZ*ctx.zScale*ctx.autoFactor,-12,12);
+      return transform3DPoint([x,y,z],surface);
+    }catch(_){return null;}
+  }
+  function surfaceMotionObjectState(o,time){
+    const motion=normalizeSurfaceMotion(o.surfaceMotion);if(!motion?.surfaceId)return null;
+    const source=project.elements.find(item=>item.id===motion.surfaceId&&item.type==='surface3d');if(!source)return null;
+    const surface={...source,...objectAtTime(source,time)},context=surfaceMotionContext(motion,surface),param=surfaceMotionParameter(motion,time),world=surfaceMotionWorldPoint(motion,surface,param,context);
+    if(!world)return null;
+    const local=inverseTransform3DPoint(world,o);
+    if(!local.every(Number.isFinite))return null;
+    if(o.type==='point3d')return {pointX:local[0],pointY:local[1],pointZ:local[2]};
+    if(o.type==='vector3d'){
+      const span=Math.max(1e-5,Math.abs(motion.tMax-motion.tMin)*1e-4),left=Math.max(motion.tMin,param-span),right=Math.min(motion.tMax,param+span);
+      const wa=surfaceMotionWorldPoint(motion,surface,left,context),wb=surfaceMotionWorldPoint(motion,surface,right,context);
+      const result={originX:local[0],originY:local[1],originZ:local[2]};
+      if(motion.vectorTangent!==false&&wa&&wb&&right-left>1e-9){
+        const tangent=normalize3(sub3(wb,wa)),worldVector=tangent.map(value=>value*motion.vectorLength),localVector=inverseTransform3DDirection(worldVector,o);
+        result.vectorX=localVector[0];result.vectorY=localVector[1];result.vectorZ=localVector[2];
+      }
+      return result;
+    }
+    return null;
+  }
+  function applySurfaceMotionToObject(o,time){
+    if(!o||!['point3d','vector3d'].includes(o.type)||!o.surfaceMotion?.surfaceId)return o;
+    const state=surfaceMotionObjectState(o,time);return state?{...o,...state}:o;
+  }
+  function renderSurfaceMotionTraceMarkup(o,time=currentTime){
+    const motion=normalizeSurfaceMotion(o.surfaceMotion);if(!motion?.surfaceId||motion.showTrace===false)return '';
+    const source=project.elements.find(item=>item.id===motion.surfaceId&&item.type==='surface3d');if(!source)return '';
+    const surface={...source,...objectAtTime(source,time)},context=surfaceMotionContext(motion,surface),samples=96,parts=[];let drawing=false;
+    for(let i=0;i<=samples;i++){
+      const param=motion.tMin+(motion.tMax-motion.tMin)*i/samples,world=surfaceMotionWorldPoint(motion,surface,param,context);
+      const local=world?inverseTransform3DPoint(world,o):null,p=local?.every(Number.isFinite)?project3DPoint(local,o,time):null;
+      if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)){drawing=false;continue;}
+      parts.push(`${drawing?'L':'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`);drawing=true;
+    }
+    if(!parts.length)return '';
+    const {left,top,w,h}=shared3DClipMarkup(o.id,time),clipId=`surface-motion-trace-${esc(o.id)}`;
+    return `<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${w}" height="${h}" rx="12"/></clipPath></defs><g clip-path="url(#${clipId})"><path d="${parts.join(' ')}" fill="none" stroke="${esc(o.color||'#e4b77f')}" stroke-opacity=".72" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 6"/></g>`;
   }
   function vector3(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
   function shade3DColor(hex,amount){
@@ -2132,6 +2266,7 @@
   function renderElement(o,t,exportMode=false){
     const base=o,a=animState(base,t);if(!a.visible)return '';
     o={...base,...objectAtTime(base,t)};
+    if((o.type==='point3d'||o.type==='vector3d')&&o.surfaceMotion?.surfaceId)o=applySurfaceMotionToObject(o,t);
     if(o.type==='graphIntegral'){const source=project.elements.find(item=>item.id===o.graphId&&item.type==='graph');if(source){const sv=objectAtTime(source,t);o.x=sv.x;o.y=sv.y;o.w=sv.w;o.h=sv.h;}}
     if(o.type==='fieldParticles'){const source=project.elements.find(item=>item.id===o.fieldId&&item.type==='vectorField');if(source){const sv=objectAtTime(source,t);o.x=sv.x;o.y=sv.y;o.w=sv.w;o.h=sv.h;}}
     let geo=null;
@@ -2145,12 +2280,12 @@
     if(o.type==='surface3d')content=render3DSurfaceMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='solid3d')content=render3DSolidMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='curve3d')content=render3DCurveMarkup(o,o.animation==='draw'?a.p:1,t);
-    else if(o.type==='vector3d')content=render3DVectorMarkup(o,o.animation==='draw'?a.p:1,t);
+    else if(o.type==='vector3d')content=renderSurfaceMotionTraceMarkup(o,t)+render3DVectorMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='surfaceSlice3d')content=render3DSliceMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='surfaceRevolution3d')content=render3DSurfaceRevolutionMarkup(o,o.animation==='draw'&&!((o.keyframes||[]).some(k=>Object.prototype.hasOwnProperty.call(k.props||{},'sweepAngle')))?a.p:1,t);
     else if(o.type==='plane3d')content=render3DPlaneMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='line3d')content=render3DLineMarkup(o,o.animation==='draw'?a.p:1,t);
-    else if(o.type==='point3d')content=render3DPointMarkup(o,o.animation==='grow'?a.p:1,t);
+    else if(o.type==='point3d')content=renderSurfaceMotionTraceMarkup(o,t)+render3DPointMarkup(o,o.animation==='grow'?a.p:1,t);
     else if(o.type==='solidSlice3d')content=render3DSolidSliceMarkup(o,o.animation==='draw'?a.p:1,t);
     else if(o.type==='physics3d')content=renderPhysics3DMarkup(o,t);
     else if(o.type==='physicsGraph')content=renderPhysicsGraphMarkup(o,t,a.p);
@@ -2199,7 +2334,8 @@
     } else if(o.type==='graphProbe'&&geo){
       const vertical=o.showVertical!==false&&geo.vertical?`<line x1="${geo.vertical[0].x}" y1="${geo.vertical[0].y}" x2="${geo.vertical[1].x}" y2="${geo.vertical[1].y}" stroke="${color}" stroke-width="3" stroke-dasharray="9 8" opacity=".75"/>`:'';
       const tangent=o.showTangent!==false&&geo.tangent?`<line x1="${geo.tangent[0].x}" y1="${geo.tangent[0].y}" x2="${geo.tangent[1].x}" y2="${geo.tangent[1].y}" stroke="${color}" stroke-width="${sw}" stroke-linecap="round"/>`:'';
-      content=`${vertical}${tangent}<circle cx="${geo.point.x}" cy="${geo.point.y}" r="12" fill="${color}" stroke="#101820" stroke-width="4"/><text x="${geo.point.x+18}" y="${geo.point.y-18}" fill="${color}" font-size="22">x₀=${Number(o.x0).toFixed(2)}; f=${Number(geo.yValue).toFixed(3)}</text>`;
+      const tangentVector=o.showTangentVector!==false&&geo.tangentVector?`<defs><marker id="probe-vector-${esc(o.id)}" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9Z" fill="${color}"/></marker></defs><line x1="${geo.point.x}" y1="${geo.point.y}" x2="${geo.tangentVector.x}" y2="${geo.tangentVector.y}" stroke="${color}" stroke-width="4" marker-end="url(#probe-vector-${esc(o.id)})"/>`:'';
+      content=`${vertical}${tangent}${tangentVector}<circle cx="${geo.point.x}" cy="${geo.point.y}" r="12" fill="${color}" stroke="#101820" stroke-width="4"/><text x="${geo.point.x+18}" y="${geo.point.y-18}" fill="${color}" font-size="22">x₀=${Number(o.x0).toFixed(2)}; f=${Number(geo.yValue).toFixed(3)}</text>`;
     } else if(o.type==='circle'){
       const r=w/2;const path=`M ${x} ${y-r} a ${r} ${r} 0 1 1 0 ${2*r} a ${r} ${r} 0 1 1 0 ${-2*r}`;
       const reveal=o.animation==='draw'?`pathLength="1" stroke-dasharray="1" stroke-dashoffset="${1-a.p}"`:'';
@@ -2454,7 +2590,7 @@
     if(o.type==='geoChord')html+=`<div class="field-help">Хорда соединяет две точки ${o.pointIds.map(id=>project.elements.find(p=>p.id===id)?.pointLabel||'?').join(' и ')} на окружности.</div>`;
     if(o.type==='graphProbe'){
       const probeGeo=dependentGeometryData(o,currentTime);const yy=probeGeo?.yValue??NaN,der=probeGeo?.derivative??NaN;
-      html+=`<div class="field-help">Перетащи отмеченную точку непосредственно по графику. Касательная и вертикаль автоматически последуют за ней. Точку также можно анимировать ключевыми кадрами.</div>${field('Абсцисса x₀','x0',Number(objectAtTime(o,currentTime).x0)||0,'number','step="any"')}<div class="field-row"><div class="field-help">f(x₀): <b data-probe-value="y">${Number.isFinite(yy)?yy.toFixed(5):'не определено'}</b></div><div class="field-help">f′(x₀): <b data-probe-value="derivative">${Number.isFinite(der)?der.toFixed(5):'не определена'}</b></div></div><div class="field-row">${selectField('Касательная','showTangent',String(o.showTangent!==false),[['true','Показывать'],['false','Скрыть']])}${selectField('Вертикаль','showVertical',String(o.showVertical!==false),[['true','Показывать'],['false','Скрыть']])}</div>`;
+      html+=`<div class="field-help">Перетащи точку непосредственно по графику. Касательная и вертикаль автоматически следуют за ней. Для ручной анимации: поставь x₀ и добавь ключ, перейди к другому времени, измени x₀ и добавь второй ключ. Касательная пересчитывается на каждом кадре.</div>${field('Абсцисса x₀','x0',Number(objectAtTime(o,currentTime).x0)||0,'number','step="any"')}<div class="field-row"><div class="field-help">f(x₀): <b data-probe-value="y">${Number.isFinite(yy)?yy.toFixed(5):'не определено'}</b></div><div class="field-help">f′(x₀): <b data-probe-value="derivative">${Number.isFinite(der)?der.toFixed(5):'не определена'}</b></div></div><div class="field-row">${selectField('Касательная','showTangent',String(o.showTangent!==false),[['true','Показывать'],['false','Скрыть']])}${selectField('Вертикаль','showVertical',String(o.showVertical!==false),[['true','Показывать'],['false','Скрыть']])}${selectField('Вектор касательной','showTangentVector',String(o.showTangentVector!==false),[['true','Показывать'],['false','Скрыть']])}</div><button class="btn primary" id="graphProbeAnimate" style="width:100%;margin-top:8px">▶ Пройти весь график</button><div class="field-help">Команда создаёт два ключа x₀: от X min до X max за 4 секунды. Точка, вертикаль, касательная и её вектор движутся вместе.</div>`;
     }
     if(o.type==='text')html+=`<div class="field"><label>Текст</label><textarea data-prop="content">${esc(o.content)}</textarea></div>`;
     if(o.type==='formula')html+=`<div class="field"><label>Формула LaTeX</label><textarea data-prop="content" spellcheck="false">${esc(o.content)}</textarea><div class="field-help">Поддерживаются дроби, корни, степени, индексы, пределы, интегралы, греческие буквы и основные знаки. Составные элементы формулы можно преобразовывать отдельно.</div><div style="padding:8px;background:#101619;border:1px solid #303c43;border-radius:5px;overflow:auto;color:${esc(o.color)}" id="formulaPreview">${mathml(o.content)}</div></div><div class="inspector-sep"></div><div class="section-title">Преобразование формулы</div><div class="field"><label>Новая формула LaTeX</label><textarea id="formulaMorphTarget" spellcheck="false" placeholder="Например: (x-1)(x+1)">${esc(o.formulaMorphs?.slice(-1)[0]?.to||'')}</textarea></div><div class="field"><label>Тип преобразования</label><select id="formulaMorphMode"><option value="matching" ${(o.formulaMorphs?.slice(-1)[0]?.mode||'matching')==='matching'?'selected':''}>Сопоставление одинаковых элементов</option><option value="crossfade" ${(o.formulaMorphs?.slice(-1)[0]?.mode||'matching')==='crossfade'?'selected':''}>Перекрёстное растворение</option></select><div class="field-help">Одинаковые верхнеуровневые математические элементы перемещаются на новые позиции. Новые символы появляются, удаляемые исчезают. Дробь или корень пока преобразуются как единая составная часть.</div></div><div class="field-row">${field('Длительность, сек.','formulaMorphDuration',o.formulaMorphs?.slice(-1)[0]?.duration||1.5,'number','min="0.1" max="30" step="0.1"')}</div><div class="field-row"><button class="btn primary" id="applyFormulaMorph">Добавить преобразование</button><button class="btn" id="clearFormulaMorph">Сбросить</button></div><div class="field-help">Последовательных преобразований: ${(o.formulaMorphs||[]).length}.</div>`;
@@ -2495,6 +2631,15 @@
     }
     if(o.type==='point3d'){
       html+=`<div class="section-title">Точка в пространстве</div><div class="field-row">${field('X','pointX',o.pointX,'number','step="0.1"')}${field('Y','pointY',o.pointY,'number','step="0.1"')}${field('Z','pointZ',o.pointZ,'number','step="0.1"')}</div><div class="field-row">${field('Подпись','pointLabel',o.pointLabel)}${field('Радиус','pointRadius',o.pointRadius,'number','min="2" max="24" step="1"')}</div>${selectField('Показывать подпись','showLabel',String(o.showLabel!==false),[['true','Да'],['false','Нет']])}`;
+    }
+    if(o.type==='point3d'||o.type==='vector3d'){
+      const surfaces=project.elements.filter(item=>item.type==='surface3d'),motion=o.surfaceMotion||normalizeSurfaceMotion({surfaceId:'',xExpr:'t',yExpr:'0',tMin:-3.2,tMax:3.2,start:currentTime,duration:5,easing:'linear',repeat:false,showTrace:true,vectorTangent:true,vectorLength:1.2});
+      const surfaceOptions=surfaces.map(surface=>`<option value="${esc(surface.id)}" ${motion.surfaceId===surface.id?'selected':''}>${esc(surface.name||'3D-поверхность')} · ${esc(surface.expression||'z=f(x,y)')}</option>`).join('');
+      html+=`<div class="inspector-sep"></div><div class="section-title">Движение по 3D-поверхности</div><div class="field-help">Объект будет лежать на выбранной поверхности z=f(x,y). Задай x(t) и y(t) в локальных координатах поверхности; высота z вычисляется автоматически с учётом её масштаба и трансформации.</div><div class="field"><label>Поверхность</label><select data-surface-motion="surfaceId"><option value="">Не привязана</option>${surfaceOptions}</select></div>`;
+      if(!surfaces.length)html+=`<div class="field-help">Сначала добавь объект «3D-поверхность».</div>`;
+      html+=`<div class="field-row"><div class="field"><label>x(t)</label><input data-surface-motion="xExpr" value="${esc(motion.xExpr)}" placeholder="t"></div><div class="field"><label>y(t)</label><input data-surface-motion="yExpr" value="${esc(motion.yExpr)}" placeholder="0"></div></div><div class="field-row">${`<div class="field"><label>Параметр t от</label><input data-surface-motion="tMin" type="number" step="any" value="${Number(motion.tMin)}"></div>`}${`<div class="field"><label>Параметр t до</label><input data-surface-motion="tMax" type="number" step="any" value="${Number(motion.tMax)}"></div>`}</div><div class="field-row"><div class="field"><label>Начало, сек.</label><input data-surface-motion="start" type="number" min="0" max="300" step="0.1" value="${Number(motion.start)}"></div><div class="field"><label>Длительность, сек.</label><input data-surface-motion="duration" type="number" min="0.05" max="300" step="0.1" value="${Number(motion.duration)}"></div></div><div class="field-row"><div class="field"><label>Интерполяция</label><select data-surface-motion="easing"><option value="linear" ${motion.easing==='linear'?'selected':''}>Равномерная</option><option value="smooth" ${motion.easing==='smooth'?'selected':''}>Плавный старт и финиш</option></select></div><div class="field"><label>Повторять</label><select data-surface-motion="repeat"><option value="false" ${!motion.repeat?'selected':''}>Нет</option><option value="true" ${motion.repeat?'selected':''}>Да, по кругу</option></select></div></div><div class="field"><label>Отображать траекторию</label><select data-surface-motion="showTrace"><option value="true" ${motion.showTrace?'selected':''}>Да</option><option value="false" ${!motion.showTrace?'selected':''}>Нет</option></select></div>`;
+      if(o.type==='vector3d')html+=`<div class="field-row"><div class="field"><label>Вектор направлен по касательной</label><select data-surface-motion="vectorTangent"><option value="true" ${motion.vectorTangent?'selected':''}>Да</option><option value="false" ${!motion.vectorTangent?'selected':''}>Нет, сохранять направление</option></select></div><div class="field"><label>Длина вектора</label><input data-surface-motion="vectorLength" type="number" min="0.05" max="20" step="0.1" value="${Number(motion.vectorLength)}"></div></div>`;
+      html+=`<div class="field-help">Пример прямого прохода: x(t)=t, y(t)=0. Пример окружности: x(t)=cos(t), y(t)=sin(t), t от 0 до 6.283. Если объект не привязывается, проверь, что x(t), y(t) остаются внутри диапазонов выбранной поверхности.</div>`;
     }
     if(o.type==='physics3d'){
       html+=`<div class="section-title">Физическая модель · 3D</div>${selectField('Модель','physicsPreset',o.physicsPreset,[['projectile','Бросок тела'],['pendulum','Математический маятник'],['spring','Пружинный осциллятор'],['orbit','Гравитационная двойная система'],['collision','Упругое столкновение'],['multiBody','Взаимодействующие тела']])}<div class="field-help">Система рассчитывает движение по абсолютному времени фиксированным шагом 1/120 с. Поэтому предпросмотр и экспорт используют одинаковую физическую траекторию.</div>`;
@@ -2564,7 +2709,7 @@
     const animOptions=(o.type==='text'||o.type==='formula')?[['fade','Плавное появление'],['write','Написание / раскрытие'],['grow','Увеличение'],['slide','Сдвиг снизу'],['none','Без эффекта']]:[['fade','Плавное появление'],['grow','Увеличение'],['slide','Сдвиг снизу'],['draw',o.type==='bifurcation'?'Построение слева направо':'Рисование контура'],['none','Без эффекта']];
     html+=selectField('Эффект появления','animation',o.animation,animOptions);
     html+=`<div class="field-help">Объект остаётся на сцене после завершения анимации. Перетащи его блок на временной шкале, чтобы изменить время начала.</div>`;
-    inspector.innerHTML=html;bindInspector();
+    inspector.innerHTML=html;bindInspector();bindSurfaceMotionInspector(o);
       $('revolutionPreset')?.addEventListener('change',e=>{
       const presets={
         sphere:{radiusExpr:'sqrt(max(0,4-t^2))',tMin:-2,tMax:2},
@@ -2612,6 +2757,7 @@
     $('createPhysicsGraph')?.addEventListener('click',()=>addObject('physicsGraph'));
     $('electricPreset')?.addEventListener('change',e=>{const presets={dipole:{q1:1,q2:-1,q1x:-1.5,q1y:0,q2x:1.5,q2y:0},like:{q1:1,q2:1,q1x:-1.5,q1y:0,q2x:1.5,q2y:0},unequal:{q1:2,q2:-1,q1x:-1.2,q1y:0,q2x:1.8,q2y:0}};const v=presets[e.target.value];if(!v)return;pushHistory();Object.assign(o,v);renderAll();notify('Конфигурация зарядов применена');});
     $('createGraphProbeFromInspector')?.addEventListener('click',createGraphProbe);
+    $('graphProbeAnimate')?.addEventListener('click',()=>animateGraphProbeAcrossGraph(o));
     inspector.querySelectorAll('[data-motion]').forEach(el=>{
       el.addEventListener('focus',()=>{el._historyBefore=stateSnapshot();});
       el.addEventListener('change',()=>{
@@ -2671,12 +2817,40 @@
     $('groupAddKey')?.addEventListener('click',()=>addGroupKeyframe(g));$('groupRemoveKey')?.addEventListener('click',()=>removeGroupKeyframe(g));
     $('ungroupSelected')?.addEventListener('click',ungroupSelected);$('duplicateGroup')?.addEventListener('click',duplicateGroup);
   }
+  function bindSurfaceMotionInspector(o){
+    inspector.querySelectorAll('[data-surface-motion]').forEach(el=>{
+      el.addEventListener('focus',()=>{el._historyBefore=stateSnapshot();});
+      el.addEventListener('change',()=>{
+        takeEditSnapshot(el);const key=el.dataset.surfaceMotion;
+        if(key==='surfaceId'){
+          if(!el.value){delete o.surfaceMotion;renderAll();return;}
+          const chosen=project.elements.find(item=>item.id===el.value&&item.type==='surface3d');
+          if(!chosen){notify('Выбранная поверхность не найдена');return;}
+          o.surfaceMotion=o.surfaceMotion?normalizeSurfaceMotion({...o.surfaceMotion,surfaceId:chosen.id}):defaultSurfaceMotion(chosen.id);
+        }else{
+          if(!o.surfaceMotion?.surfaceId){notify('Сначала выбери поверхность');renderInspector();return;}
+          const motion=o.surfaceMotion;
+          if(['tMin','tMax','start','duration','vectorLength'].includes(key)){
+            let value=Number(el.value);if(!Number.isFinite(value))return;
+            if(key==='start')value=clamp(value,0,300);
+            if(key==='duration')value=clamp(value,.05,300);
+            if(key==='vectorLength')value=clamp(value,.05,20);
+            motion[key]=value;
+          }else if(['repeat','showTrace','vectorTangent'].includes(key))motion[key]=el.value==='true';
+          else if(key==='easing')motion[key]=el.value==='smooth'?'smooth':'linear';
+          else if(key==='xExpr'||key==='yExpr')motion[key]=String(el.value||'0').slice(0,180);
+          if(motion.tMax<=motion.tMin)motion.tMax=motion.tMin+1;
+        }
+        o.surfaceMotion=normalizeSurfaceMotion(o.surfaceMotion);renderAll();
+      });
+    });
+  }
   function bindInspector(){
     inspector.querySelectorAll('[data-prop]').forEach(el=>{
       el.addEventListener('focus',()=>{el._historyBefore=stateSnapshot();});
       const apply=()=>{
         takeEditSnapshot(el);const o=selected();if(!o)return;let v=el.value;if(el.type==='number'||el.type==='range')v=Number(v);
-        if(['showGrid','showAxes','showTangent','showVertical','normalizeVectors','autoScaleZ','showGrid3d','showPlane','sceneShowAxes','showNormal','showArrow','showFill','showLabel','showProfile','showAxis','closeSweep','showTrail','showVelocity','showAcceleration','showLabels','showVectors','showLines','multiCollisions'].includes(el.dataset.prop))v=v==='true';
+        if(['showGrid','showAxes','showTangent','showVertical','showTangentVector','normalizeVectors','autoScaleZ','showGrid3d','showPlane','sceneShowAxes','showNormal','showArrow','showFill','showLabel','showProfile','showAxis','closeSweep','showTrail','showVelocity','showAcceleration','showLabels','showVectors','showLines','multiCollisions'].includes(el.dataset.prop))v=v==='true';
         if(el.dataset.prop==='start')v=clamp(Number(v)||0,0,299.9);
         if(el.dataset.prop==='duration')v=clamp(Number(v)||.1,.1,300);
         if(el.dataset.prop==='opacity')v=clamp(Number(v),0,1);
@@ -3159,6 +3333,7 @@
     // Multi-select must be handled before the 3D drag branch; otherwise Ctrl-click
     // on a 3D object is interpreted as a translation gesture instead of selection.
     if(e.ctrlKey||e.metaKey){toggleMultiSelection(o);renderAll();e.preventDefault();return;}
+    if((o.type==='point3d'||o.type==='vector3d')&&o.surfaceMotion?.surfaceId){selectedIds=[];selectedGroupId=null;selectedId=id;renderInspector();renderTimeline();renderStage();notify('Объект привязан к поверхности: редактируй x(t) и y(t) в инспекторе.');e.preventDefault();return;}
     if(e.altKey&&is3DObject(o)){
       selectedIds=[];selectedGroupId=null;selectedId=id;renderInspector();renderTimeline();renderStage();
       const p0=stagePoint(e),view=camera3DAt(currentTime);
