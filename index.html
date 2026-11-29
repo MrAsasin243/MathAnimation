@@ -3094,7 +3094,12 @@
     return {kind:'object3DPlane',id:o.id,startPositions:{x:Number(view.positionX)||0,y:Number(view.positionY)||0,z:Number(view.positionZ)||0},pointerX:p0.x,pointerY:p0.y,camera:{...camera},factor:Math.max(.1,factor),screenRotation:(Number(view.rotation)||0)*Math.PI/180,screenScale:Math.max(.08,Number(animation.scale)||1),moved:false,historyCommitted:false};
   }
   stage.addEventListener('pointerdown',e=>{
-    if(activeStagePointerId!==null&&activeStagePointerId!==e.pointerId){e.preventDefault();return;}
+    // A missed release must not permanently lock the stage. A new primary
+    // pointer can safely take over; secondary touch pointers are ignored.
+    if(activeStagePointerId!==null&&activeStagePointerId!==e.pointerId){
+      if(e.isPrimary===false){e.preventDefault();return;}
+      stageDrag=null;stageResize=null;activeStagePointerId=null;syncStageToolMode();
+    }
     if(pointPlacementMode&&!e.target.closest('[id^="obj-"]')&&!e.target.closest('[data-handle]')&&!e.target.closest('[data-group-handle]')){const p=stagePoint(e);pointPlacementMode=false;addGeoPointAt(p.x,p.y);e.preventDefault();return;}
     const pointerPosition=stagePoint(e),has3DScene=project.elements.some(o=>is3DObject(o)&&animState(o,currentTime).visible),in3D=has3DScene&&pointInside3DViewport(pointerPosition,currentTime);
     if((e.button===1||e.button===2)&&in3D){const cam=camera3DAt(currentTime);stageDrag={kind:'cameraPan',id:null,startTargetX:cam.targetX,startTargetY:cam.targetY,startTargetZ:cam.targetZ,pointerX:pointerPosition.x,pointerY:pointerPosition.y,camera:{...cam},moved:false,historyCommitted:false};captureStagePointer(e);stage.style.cursor='grabbing';e.preventDefault();return;}
@@ -3222,8 +3227,20 @@
     const view=objectAtTime(o,currentTime);view.x=clamp(snapCoordinate(Math.round(stageDrag.startX+dx)),0,W);view.y=clamp(snapCoordinate(Math.round(stageDrag.startY+dy)),0,H);writeObjectAtTime(o,currentTime,view,['x','y']);
     renderStage();refreshGeometryFields(o);
   },{capture:true});
-  const finishStageManipulation=e=>{if(e&&activeStagePointerId!==null&&e.pointerId!==activeStagePointerId)return;if(!stageDrag&&!stageResize){activeStagePointerId=null;return;}stageDrag=null;stageResize=null;activeStagePointerId=null;syncStageToolMode();renderAll();};
-  window.addEventListener('pointerup',finishStageManipulation);window.addEventListener('pointercancel',finishStageManipulation);window.addEventListener('blur',()=>finishStageManipulation());stage.addEventListener('lostpointercapture',finishStageManipulation);
+  const finishStageManipulation=e=>{
+    if(e&&activeStagePointerId!==null&&e.pointerId!==activeStagePointerId)return;
+    const wasActive=!!(stageDrag||stageResize||activeStagePointerId!==null);
+    stageDrag=null;stageResize=null;activeStagePointerId=null;
+    if(!wasActive)return;
+    syncStageToolMode();renderAll();
+  };
+  // Capture-phase release handlers run before other listeners can stop bubbling.
+  window.addEventListener('pointerup',finishStageManipulation,true);
+  window.addEventListener('pointercancel',finishStageManipulation,true);
+  window.addEventListener('blur',()=>finishStageManipulation());
+  window.addEventListener('pagehide',()=>finishStageManipulation());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finishStageManipulation();});
+  stage.addEventListener('lostpointercapture',finishStageManipulation,true);
   stage.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey)return;const node=e.target.closest('[id^="obj-"]');if(node){const o=project.elements.find(item=>item.id===node.id.slice(4)),group=groupForElement(o);selectedIds=[];if(group){selectedGroupId=group.id;selectedId=null;}else{selectedGroupId=null;selectedId=node.id.slice(4);}renderStage();renderInspector();renderTimeline();}});
 
   // Restore MathAnimation autosave. Migrate the previous Motion Studio key once, without losing projects.
