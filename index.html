@@ -690,8 +690,75 @@ t от 0 до 12.566</code></pre>
     const y=surface?(Number(surface.yMin)+Number(surface.yMax))/2:0;
     return normalizeSurfaceMotion({surfaceId,xExpr:'t',yExpr:String(Number.isFinite(y)?y:0),tMin:surface?Number(surface.xMin):-3.2,tMax:surface?Number(surface.xMax):3.2,start:currentTime,duration:5,easing:'linear',repeat:false,showTrace:true,vectorTangent:true,vectorLength:1.2});
   }
+  /* MA_STAGE1_IMPORT_GUARD_V1 */
+  function validateProjectPayload(p){
+    const fail=message=>{throw new Error(message);};
+    const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+    if(!isRecord(p))fail('Файл не является JSON-объектом проекта.');
+    if(!isRecord(p.meta))fail('В проекте отсутствует корректный блок meta.');
+    if(!Array.isArray(p.elements))fail('В проекте отсутствует массив elements.');
+    if(p.version!=null&&(!Number.isFinite(Number(p.version))||Number(p.version)>1))fail('Эта версия проекта новее поддерживаемой. Обнови MathAnimation перед открытием файла.');
+    if(p.meta.name!=null&&typeof p.meta.name!=='string')fail('Название проекта должно быть текстом.');
+    if(p.elements.length>10000)fail('В проекте больше 10 000 объектов. Файл отклонён для защиты браузера.');
+    if(p.groups!=null&&!Array.isArray(p.groups))fail('Поле groups должно быть массивом.');
+    if(Array.isArray(p.groups)&&p.groups.length>5000)fail('В проекте слишком много групп (максимум 5 000).');
+    if(p.animationSequences!=null&&!Array.isArray(p.animationSequences))fail('Поле animationSequences должно быть массивом.');
+    if(Array.isArray(p.animationSequences)&&p.animationSequences.length>2000)fail('В проекте слишком много анимационных композиций (максимум 2 000).');
+    let actionCount=0;
+    if(Array.isArray(p.animationSequences)){
+      for(let i=0;i<p.animationSequences.length;i++){
+        const sequence=p.animationSequences[i];
+        if(!isRecord(sequence))fail('Анимационная композиция №'+(i+1)+' имеет неверный формат.');
+        if(sequence.actions!=null&&!Array.isArray(sequence.actions))fail('Список действий композиции №'+(i+1)+' должен быть массивом.');
+        if(Array.isArray(sequence.actions)){
+          actionCount+=sequence.actions.length;
+          if(actionCount>100000)fail('В проекте слишком много действий анимации (максимум 100 000).');
+          if(sequence.actions.some(action=>!isRecord(action)))fail('В композиции №'+(i+1)+' обнаружено действие неверного формата.');
+        }
+      }
+    }
+
+    let keyframeCount=0;
+    const checkKeyframes=(list,label)=>{
+      if(list==null)return;
+      if(!Array.isArray(list))fail(label+': список ключевых кадров должен быть массивом.');
+      keyframeCount+=list.length;
+      if(keyframeCount>150000)fail('В проекте слишком много ключевых кадров (максимум 150 000).');
+      for(let i=0;i<list.length;i++){
+        const key=list[i];
+        if(!isRecord(key))fail(label+': ключевой кадр №'+(i+1)+' имеет неверный формат.');
+        if(key.props!=null&&!isRecord(key.props))fail(label+': свойства ключевого кадра №'+(i+1)+' должны быть объектом.');
+      }
+    };
+
+    for(let i=0;i<p.elements.length;i++){
+      const item=p.elements[i],label='Объект №'+(i+1);
+      if(!isRecord(item))fail(label+' имеет неверный формат.');
+      if(typeof item.type!=='string'||!item.type.trim())fail(label+': отсутствует тип объекта.');
+      checkKeyframes(item.keyframes,label);
+      if(item.motionPath!=null){
+        if(!isRecord(item.motionPath))fail(label+': motionPath должен быть объектом.');
+        const points=item.motionPath.points;
+        if(Array.isArray(points)&&points.length===4&&points.some(point=>!isRecord(point)))fail(label+': контрольные точки motionPath имеют неверный формат.');
+      }
+    }
+
+    if(Array.isArray(p.groups)){
+      for(let i=0;i<p.groups.length;i++){
+        const group=p.groups[i];
+        if(!isRecord(group))fail('Группа №'+(i+1)+' имеет неверный формат.');
+        checkKeyframes(group.keyframes,'Группа №'+(i+1));
+      }
+    }
+
+    if(p.meta.camera3d!=null){
+      if(!isRecord(p.meta.camera3d))fail('Параметры 3D-камеры имеют неверный формат.');
+      checkKeyframes(p.meta.camera3d.keyframes,'3D-камера');
+    }
+    return p;
+  }
   function normalizeProject(p){
-    if(!p||!p.meta||!Array.isArray(p.elements))throw new Error('Неверный формат проекта');
+    validateProjectPayload(p);
     p.version=1;p.animationSequences=Array.isArray(p.animationSequences)?p.animationSequences:[];p.meta.width=W;p.meta.height=H;p.meta.fps=30;p.meta.duration=clamp(Number(p.meta.duration)||12,3,300);p.meta.background=p.meta.background||'#111820';p.meta.showCanvasGrid=!!p.meta.showCanvasGrid;p.meta.snapToGrid=!!p.meta.snapToGrid;p.meta.gridSize=([20,40,80,120].includes(Number(p.meta.gridSize))?Number(p.meta.gridSize):40);p.meta.camera3d=normalizeCamera3D(p.meta.camera3d,p.elements);p.elements=p.elements.map(o=>{const v={...o,id:o.id||uid(),start:Math.max(0,Number(o.start)||0),duration:Math.max(.1,Number(o.duration)||1)};v.rotation=Number.isFinite(Number(v.rotation))?Number(v.rotation):0;v.opacity=Number.isFinite(Number(v.opacity))?clamp(Number(v.opacity),0,1):1;v.strokeWidth=Number.isFinite(Number(v.strokeWidth))?Number(v.strokeWidth):7;v.keyframeEasing=['linear','smooth'].includes(v.keyframeEasing)?v.keyframeEasing:'smooth';if(['surface3d','solid3d','curve3d','vector3d','surfaceSlice3d','surfaceRevolution3d','plane3d','line3d','point3d','solidSlice3d','physics3d','electricField3d','magneticField3d','lorentzParticle3d'].includes(v.type))for(const key of OBJECT3D_TRANSFORM_PROPS)v[key]=Number.isFinite(Number(v[key]))?Number(v[key]):OBJECT3D_TRANSFORM_BASE[key];v.keyframes=Array.isArray(v.keyframes)?v.keyframes.map(k=>({id:k.id||uid(),time:clamp(Number(k.time)||0,0,p.meta.duration),props:Object.fromEntries(Object.entries(k.props||{}).filter(([key,val])=>KEYFRAME_PROPS.includes(key)&&(key==='color'?typeof val==='string':Number.isFinite(Number(val)))).map(([key,val])=>[key,key==='color'?String(val):Number(val)]))})).filter(k=>Object.keys(k.props).length).sort((a,b)=>a.time-b.time):[];if(v.motionPath&&Array.isArray(v.motionPath.points)&&v.motionPath.points.length===4){v.motionPath={...v.motionPath,points:v.motionPath.points.map(pt=>({x:Number.isFinite(Number(pt.x))?Number(pt.x):Number(v.x)||0,y:Number.isFinite(Number(pt.y))?Number(pt.y):Number(v.y)||0})),start:clamp(Number(v.motionPath.start)||0,0,p.meta.duration),duration:clamp(Number(v.motionPath.duration)||4,.1,300),easing:v.motionPath.easing==='linear'?'linear':'smooth',showPath:v.motionPath.showPath!==false,showTrace:v.motionPath.showTrace!==false,orient:!!v.motionPath.orient};}else delete v.motionPath;if(v.type==='graphIntegral'){v.graphId=String(v.graphId||'');v.xA=Number.isFinite(Number(v.xA))?Number(v.xA):-2;v.xB=Number.isFinite(Number(v.xB))?Number(v.xB):2;v.rectangles=clamp(Math.round(Number(v.rectangles)||12),2,200);v.method=['left','right','midpoint'].includes(v.method)?v.method:'midpoint';v.display=['area','riemann','both'].includes(v.display)?v.display:'both';}const rawShapeMorphs=Array.isArray(v.shapeMorphs)?v.shapeMorphs:(v.shapeMorph?[v.shapeMorph]:[]);v.shapeMorphs=rawShapeMorphs.filter(m=>m&&['circle','rect'].includes(m.from)&&['circle','rect'].includes(m.to)&&m.from!==m.to).map(m=>({from:m.from,to:m.to,start:clamp(Number(m.start)||0,0,p.meta.duration),duration:clamp(Number(m.duration)||1.5,.1,300)})).sort((a,b)=>a.start-b.start);delete v.shapeMorph;const rawFormulaMorphs=Array.isArray(v.formulaMorphs)?v.formulaMorphs:(v.formulaMorph?[v.formulaMorph]:[]);v.formulaMorphs=v.type==='formula'?rawFormulaMorphs.filter(m=>m&&typeof m.from==='string'&&typeof m.to==='string').map(m=>({from:m.from,to:m.to,start:clamp(Number(m.start)||0,0,p.meta.duration),duration:clamp(Number(m.duration)||1.5,.1,300),mode:['matching','crossfade'].includes(m.mode)?m.mode:'matching'})).sort((a,b)=>a.start-b.start):[];delete v.formulaMorph;if(v.type==='graph'){if(!v.expression){v.expression=({sin:'sin(x)',cos:'cos(x)',quadratic:'x^2',linear:'x'}[v.graph]||'sin(x)');}v.xMin=Number.isFinite(Number(v.xMin))?Number(v.xMin):-6.28;v.xMax=Number.isFinite(Number(v.xMax))?Number(v.xMax):6.28;v.yMin=Number.isFinite(Number(v.yMin))?Number(v.yMin):-2;v.yMax=Number.isFinite(Number(v.yMax))?Number(v.yMax):2;v.samples=clamp(Number(v.samples)||600,100,2000);v.parameterA=Number.isFinite(Number(v.parameterA))?Number(v.parameterA):1;v.parameterB=Number.isFinite(Number(v.parameterB))?Number(v.parameterB):0;v.showGrid=v.showGrid!==false;v.showAxes=v.showAxes!==false;}if(v.type==='vectorField'){v.uExpr=String(v.uExpr??'-y');v.vExpr=String(v.vExpr??'x');v.xMin=Number.isFinite(Number(v.xMin))?Number(v.xMin):-5;v.xMax=Number.isFinite(Number(v.xMax))?Number(v.xMax):5;v.yMin=Number.isFinite(Number(v.yMin))?Number(v.yMin):-3;v.yMax=Number.isFinite(Number(v.yMax))?Number(v.yMax):3;v.gridX=clamp(Math.round(Number(v.gridX)||15),5,28);v.gridY=clamp(Math.round(Number(v.gridY)||9),4,20);v.vectorScale=clamp(Number(v.vectorScale)||1,.1,4);v.normalizeVectors=v.normalizeVectors!==false;v.showAxes=v.showAxes!==false;}if(v.type==='fieldParticles'){v.fieldId=String(v.fieldId||'');v.count=clamp(Math.round(Number(v.count)||16),2,40);v.seedLayout=['left','grid','center','custom'].includes(v.seedLayout)?v.seedLayout:'center';v.seedPoints=String(v.seedPoints??'');v.speed=clamp(Number(v.speed)||1,.05,5);v.trailSeconds=clamp(Number(v.trailSeconds)||5,0,20);v.boundary=['wrap','stop','reflect'].includes(v.boundary)?v.boundary:'stop';v.particleSize=clamp(Number(v.particleSize)||7,2,24);if(Number(v.simulationVersion||0)<2){if(v.seedLayout==='left'&&v.boundary==='wrap'){v.seedLayout='center';v.boundary='stop';}v.simulationVersion=2;}}if(v.type==='surface3d'){
       v.expression=String(v.expression||'sin(sqrt(x^2+y^2))');
       v.xMin=Number.isFinite(Number(v.xMin))?Number(v.xMin):-3.2;v.xMax=Number.isFinite(Number(v.xMax))?Number(v.xMax):3.2;
@@ -3484,7 +3551,45 @@ t от 0 до 12.566</code></pre>
   window.addEventListener('pagehide',persistProjectNow);
   function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   function saveProject(){project.meta.name=$('projectName').value||'Без названия';scheduleSave();downloadBlob(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),`${project.meta.name.replace(/[\\/:*?"<>|]/g,'_')}.json`);notify('Файл проекта сохранён');}
-  function openProject(file){const reader=new FileReader();reader.onload=()=>{try{const loaded=normalizeProject(JSON.parse(reader.result));pause();pushHistory();project=loaded;selectedId=null;selectedGroupId=null;selectedIds=[];currentTime=0;stageView.zoom=1;stageView.cx=W/2;stageView.cy=H/2;bifurcationDataCache.clear();bifurcationPathCache.clear();fieldParticleTrajectoryCache.clear();multiBodyHistoryCache.clear();physicsGraphCache.clear();lorentzHistoryCache.clear();applyStageView();$('projectName').value=project.meta.name||'Новый проект';renderAll();setTime(0);notify('Проект открыт');}catch(e){alert('Не удалось открыть проект: '+e.message)}};reader.onerror=()=>alert('Не удалось прочитать файл проекта. Проверь доступ к файлу и попробуй ещё раз.');reader.readAsText(file);}
+  function openProject(file){
+    if(!file)return;
+    const MAX_IMPORT_BYTES=32*1024*1024;
+    if(Number(file.size)>MAX_IMPORT_BYTES){alert('Файл проекта слишком большой. Максимальный размер — 32 МиБ.');return;}
+    const reader=new FileReader();
+    reader.onload=()=>{
+      let loaded;
+      try{loaded=normalizeProject(JSON.parse(String(reader.result||'')));}
+      catch(e){alert('Файл проекта отклонён: '+(e&&e.message?e.message:'не удалось разобрать JSON'));return;}
+
+      const previous=stateSnapshot(),previousTime=currentTime,previousView={...stageView};
+      const previousPast=historyPast.slice(),previousFuture=historyFuture.slice();
+      pause();
+      try{
+        pushHistory();
+        project=loaded;selectedId=null;selectedGroupId=null;selectedIds=[];currentTime=0;
+        stageView.zoom=1;stageView.cx=W/2;stageView.cy=H/2;
+        bifurcationDataCache.clear();bifurcationPathCache.clear();fieldParticleTrajectoryCache.clear();multiBodyHistoryCache.clear();physicsGraphCache.clear();lorentzHistoryCache.clear();
+        applyStageView();$('projectName').value=project.meta.name||'Новый проект';
+        renderAll();setTime(0);scheduleSave();notify('Проект открыт');
+      }catch(e){
+        historyPast.splice(0,historyPast.length,...previousPast);
+        historyFuture.splice(0,historyFuture.length,...previousFuture);
+        try{
+          const state=JSON.parse(previous);
+          project=normalizeProject(state.project);
+          selectedId=state.selectedId&&project.elements.some(o=>o.id===state.selectedId)?state.selectedId:null;
+          selectedGroupId=state.selectedGroupId&&project.groups.some(g=>g.id===state.selectedGroupId)?state.selectedGroupId:null;
+          selectedIds=Array.isArray(state.selectedIds)?state.selectedIds.filter(id=>project.elements.some(o=>o.id===id)):[];
+          currentTime=clamp(previousTime,0,project.meta.duration);Object.assign(stageView,previousView);
+          bifurcationDataCache.clear();bifurcationPathCache.clear();fieldParticleTrajectoryCache.clear();multiBodyHistoryCache.clear();physicsGraphCache.clear();lorentzHistoryCache.clear();
+          applyStageView();$('projectName').value=project.meta.name||'Проект';renderAll();setTime(currentTime);scheduleSave();updateHistoryButtons();
+        }catch(rollbackError){console.error('MathAnimation import rollback failed:',rollbackError);}
+        alert('Не удалось применить проект. Предыдущий проект восстановлен. '+(e&&e.message?e.message:''));
+      }
+    };
+    reader.onerror=()=>alert('Не удалось прочитать файл проекта. Проверь доступ к файлу и попробуй ещё раз.');
+    reader.readAsText(file,'UTF-8');
+  }
 
   async function svgToBitmap(svgText){
     // Chromium does not consistently decode SVG Blob objects through
