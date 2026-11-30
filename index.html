@@ -3461,12 +3461,27 @@ t от 0 до 12.566</code></pre>
     restoringHistory=true;
     try{const state=JSON.parse(data);project=normalizeProject(state.project);selectedId=state.selectedId&&project.elements.some(o=>o.id===state.selectedId)?state.selectedId:null;selectedGroupId=state.selectedGroupId&&project.groups.some(g=>g.id===state.selectedGroupId)?state.selectedGroupId:null;selectedIds=Array.isArray(state.selectedIds)?state.selectedIds.filter(id=>project.elements.some(o=>o.id===id)):[];currentTime=clamp(currentTime,0,project.meta.duration);$('projectName').value=project.meta.name||'Проект';bifurcationDataCache.clear();bifurcationPathCache.clear();renderAll();}
     finally{restoringHistory=false;updateHistoryButtons();}
+    scheduleSave();
   }
-  function undo(){if(!historyPast.length)return;historyFuture.push(stateSnapshot());const previous=historyPast.pop();restoreHistoryState(previous);notify('Действие отменено');}
-  function redo(){if(!historyFuture.length)return;historyPast.push(stateSnapshot());const next=historyFuture.pop();restoreHistoryState(next);notify('Действие повторено');}
+  function undo(){if(!historyPast.length)return;historyFuture.push(stateSnapshot());if(historyFuture.length>HISTORY_LIMIT)historyFuture.shift();const previous=historyPast.pop();restoreHistoryState(previous);notify('Действие отменено');}
+  function redo(){if(!historyFuture.length)return;const current=stateSnapshot();historyPast.push(current);if(historyPast.length>HISTORY_LIMIT)historyPast.shift();const next=historyFuture.pop();restoreHistoryState(next);notify('Действие повторено');}
   function duplicateSelected(){if(selectedGroup()){duplicateGroup();return;}if(selectedIds.length>1){createGroupFromSelection();if(selectedGroup())duplicateGroup();return;}if(selectedIds.length===1){selectedId=selectedIds[0];selectedIds=[];}const o=selected();if(!o)return;pushHistory();const copy=structuredClone(o);copy.id=uid();copy.name=(copy.name||typeLabel(copy))+' — копия';copy.x=clamp((Number(copy.x)||0)+55,0,W);copy.y=clamp((Number(copy.y)||0)+45,0,H);project.elements.push(copy);selectedGroupId=null;selectedIds=[];selectedId=copy.id;renderAll();notify('Объект дублирован');}
   function takeEditSnapshot(el){if(el&&el._historyBefore){pushHistory(el._historyBefore);el._historyBefore=null;}}
-  function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(()=>{try{const data=JSON.stringify(project);localStorage.setItem('mathanimation-project',data);$('statusText').textContent='Сохранено локально · MathAnimation';}catch(e){$('statusText').textContent='Автосохранение недоступно';}},350);}
+  function persistProjectNow(){
+    clearTimeout(saveTimer);saveTimer=0;
+    try{
+      const data=JSON.stringify(project),primaryKey='mathanimation-project',backupKey='mathanimation-project-backup';
+      const previous=localStorage.getItem(primaryKey);
+      if(previous&&previous!==data){
+        try{const parsed=JSON.parse(previous);if(parsed&&parsed.meta&&Array.isArray(parsed.elements))localStorage.setItem(backupKey,previous);}catch(_){/* не переносим повреждённый primary в backup */}
+      }
+      localStorage.setItem(primaryKey,data);
+      const status=$('statusText');if(status)status.textContent='Сохранено локально · MathAnimation';
+      return true;
+    }catch(e){const status=$('statusText');if(status)status.textContent='Автосохранение не удалось · '+(e&&e.name==='QuotaExceededError'?'недостаточно места в хранилище':'ошибка доступа');return false;}
+  }
+  function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(persistProjectNow,350);}
+  window.addEventListener('pagehide',persistProjectNow);
   function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   function saveProject(){project.meta.name=$('projectName').value||'Без названия';scheduleSave();downloadBlob(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),`${project.meta.name.replace(/[\\/:*?"<>|]/g,'_')}.json`);notify('Файл проекта сохранён');}
   function openProject(file){const reader=new FileReader();reader.onload=()=>{try{const loaded=normalizeProject(JSON.parse(reader.result));pause();pushHistory();project=loaded;selectedId=null;selectedGroupId=null;selectedIds=[];currentTime=0;stageView.zoom=1;stageView.cx=W/2;stageView.cy=H/2;bifurcationDataCache.clear();bifurcationPathCache.clear();fieldParticleTrajectoryCache.clear();multiBodyHistoryCache.clear();physicsGraphCache.clear();lorentzHistoryCache.clear();applyStageView();$('projectName').value=project.meta.name||'Новый проект';renderAll();setTime(0);notify('Проект открыт');}catch(e){alert('Не удалось открыть проект: '+e.message)}};reader.onerror=()=>alert('Не удалось прочитать файл проекта. Проверь доступ к файлу и попробуй ещё раз.');reader.readAsText(file);}
@@ -3861,8 +3876,22 @@ t от 0 до 12.566</code></pre>
   stage.addEventListener('lostpointercapture',finishStageManipulation,true);
   stage.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey)return;const node=e.target.closest('[id^="obj-"]');if(node){const o=project.elements.find(item=>item.id===node.id.slice(4)),group=groupForElement(o);selectedIds=[];if(group){selectedGroupId=group.id;selectedId=null;}else{selectedGroupId=null;selectedId=node.id.slice(4);}renderStage();renderInspector();renderTimeline();}});
 
-  // Restore MathAnimation autosave. Migrate the previous Motion Studio key once, without losing projects.
-  try{const currentSaved=localStorage.getItem('mathanimation-project'),legacySaved=localStorage.getItem('motion-studio-mvp'),saved=currentSaved||legacySaved;if(saved){restoredFromAutosave=true;const parsed=normalizeProject(JSON.parse(saved));project=parsed;selectedId=null;selectedGroupId=null;selectedIds=[];pointPlacementMode=false;$('projectName').value=project.meta.name||'Проект';if(!currentSaved&&legacySaved)localStorage.setItem('mathanimation-project',legacySaved);}}catch(_){/* use starter */}
+  // Restore the primary autosave; if it is damaged, fall back to the last valid backup.
+  try{
+    const currentSaved=localStorage.getItem('mathanimation-project');
+    const backupSaved=localStorage.getItem('mathanimation-project-backup');
+    const legacySaved=localStorage.getItem('motion-studio-mvp');
+    let parsed=null,restoredFromBackup=false;
+    if(currentSaved){try{parsed=normalizeProject(JSON.parse(currentSaved));}catch(_){parsed=null;}}
+    if(!parsed&&backupSaved){try{parsed=normalizeProject(JSON.parse(backupSaved));restoredFromBackup=!!parsed;}catch(_){parsed=null;}}
+    if(!parsed&&legacySaved){try{parsed=normalizeProject(JSON.parse(legacySaved));}catch(_){parsed=null;}}
+    if(parsed){
+      restoredFromAutosave=true;project=parsed;selectedId=null;selectedGroupId=null;selectedIds=[];pointPlacementMode=false;$('projectName').value=project.meta.name||'Проект';
+      if(!currentSaved||restoredFromBackup)persistProjectNow();
+      if(restoredFromBackup)notify('Основное автосохранение повреждено: восстановлена резервная копия');
+      else if(!currentSaved&&legacySaved)notify('Проект восстановлен из старого формата автосохранения');
+    }
+  }catch(_){/* use starter project */}
   applyStageView();setStageToolMode('select',true);renderAll();setTime(restoredFromAutosave?0:1.3);updateHistoryButtons();syncCanvasTools();
 ;
 // MA_UPDATE_V2_BRIDGE_START
